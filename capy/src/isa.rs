@@ -20,14 +20,14 @@ pub fn decode(w: u16) -> Result<Instr, String> {
     let b  = ((w >> 4) & 0xF) as u8;   // rs
     let c  = (w & 0xF) as u8;          // rt / imm4
 
-    #[cfg(debug_assertions)]
-    {
-        println!("Read value: 0x{:X} (0b{:016b})", w, w);
-        println!("Opcode: 0x{:X} (0b{:04b})", op, op);
-        println!("First nibble: 0x{:X} (0b{:04b})", a, a);
-        println!("Second nibble: 0x{:X} (0b{:04b})", b, b);
-        println!("Third nibble: 0x{:X} (0b{:04b})", c, c);
-    }
+    // #[cfg(debug_assertions)]
+    // {
+    //     println!("Read value: 0x{:X} (0b{:016b})", w, w);
+    //     println!("Opcode: 0x{:X} (0b{:04b})", op, op);
+    //     println!("First nibble: 0x{:X} (0b{:04b})", a, a);
+    //     println!("Second nibble: 0x{:X} (0b{:04b})", b, b);
+    //     println!("Third nibble: 0x{:X} (0b{:04b})", c, c);
+    // }
 
     // Immediates
     let imm4_s = ((c << 4) as i8 >> 4) as i16;      // ADDI: sign-extend nibble
