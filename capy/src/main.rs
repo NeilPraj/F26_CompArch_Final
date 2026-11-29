@@ -4,6 +4,7 @@ mod isa;
 mod loader; 
 mod cpu; 
 mod error; 
+mod exec;
 
 fn main() {
     let instr_path = "/home/cappy/School/FA26/CompArch/final/F26_CompArch_Final/capy/programs/B3/mul.hex";

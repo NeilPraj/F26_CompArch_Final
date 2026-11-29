@@ -1,0 +1,31 @@
+
+        match instr {
+            Instr::And  { rd, rs, rt }  => {
+                let v = self.cpu.reg(rs) & self.cpu.reg(rt);
+                self.cpu.set_reg(rd, v);
+            }
+            Instr::Add  { rd, rs, rt }  => {
+                let v = self.cpu.reg(rs).wrapping_add(self.cpu.reg(rt));
+                self.cpu.set_reg(rd, v);
+            }
+            Instr::Srl  { rd, rs }      => {
+                let v = self.cpu.reg(rs) >> 1;
+                self.cpu.set_reg(rd, v);
+            }
+            Instr::Addi { rd, rs, imm } => {
+                let rhs = imm as u16; 
+                let v = self.cpu.reg(rs).wrapping_add(rhs);
+                self.cpu.set_reg(rd, v);
+            }
+            Instr::Ld   { rd, rs, off } => todo!(),
+            Instr::St   { rd, rs, off } => todo!(),
+            Instr::Li   { r, imm }      => { 
+                let v = imm as u16; //sext happens in the decode function
+                self.cpu.set_reg(r, v);
+            }
+            Instr::Beqz { r, off }      => todo!(),
+            Instr::Bnez { r, off }      => todo!(),
+            Instr::Cal  { target }      => todo!(),
+            Instr::Ret                  => todo!(),
+            Instr::Halt                 => self.halted = true,
+        }

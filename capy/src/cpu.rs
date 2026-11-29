@@ -30,6 +30,26 @@ impl Cpu {
         let p = self.phys(r);
         self.regs[p] = v;
     }
+
+    pub fn load(&self, addr: u16) -> u16 {
+        self.dmem[addr as usize]
+    }
+
+    pub fn store(&mut self, addr: u16, val: u16) {
+        self.dmem[addr as usize] = val;
+    }
+
+    pub fn fetch(&mut self, addr: u16) -> u16 {
+        self.imem[addr as usize]
+    }
+
+    pub fn pc(&self) -> u16 {
+        self.pc
+    }
+
+    pub fn set_pc(&mut self, pc: u16) {
+        self.pc = pc;
+    }
 }
 
 pub mod functional;

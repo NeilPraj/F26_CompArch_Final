@@ -1,4 +1,4 @@
-use crate::{cpu::Cpu, error::SimError, isa::{Instr, decode}};
+use crate::{cpu::Cpu, error::SimError, exec::{Effect, apply, execute, read_operands}, isa::{Instr, decode}};
 
 pub struct FunctionalCpu {
     cpu : Cpu,
@@ -20,45 +20,21 @@ impl FunctionalCpu {
     
     pub fn step(&mut self) -> Result<(), SimError> {
         if self.halted {
-            return Err(SimError::StepWhileHalted { pc: self.cpu.pc });
+            return Err(SimError::StepWhileHalted { pc: self.cpu.pc() });
         }
 
-        let pc = self.cpu.pc;
-        let word = self.cpu.imem[pc as usize];
-        let instr = decode(word)?;
+        let pc = self.cpu.pc();
+        let instr = decode(self.cpu.fetch(self.cpu.pc()))?;
+        let (a, b) = read_operands(instr, &self.cpu);
+        let effect = execute(instr, self.cpu.pc(), a, b);
+        apply(effect, &mut self.cpu);
 
-        match instr {
-            Instr::And  { rd, rs, rt }  => {
-                let v = self.cpu.reg(rs) & self.cpu.reg(rt);
-                self.cpu.set_reg(rd, v);
-            }
-            Instr::Add  { rd, rs, rt }  => {
-                let v = self.cpu.reg(rs).wrapping_add(self.cpu.reg(rt));
-                self.cpu.set_reg(rd, v);
-            }
-            Instr::Srl  { rd, rs }      => {
-                let v = self.cpu.reg(rs) >> 1;
-                self.cpu.set_reg(rd, v);
-            }
-            Instr::Addi { rd, rs, imm } => {
-                let rhs = imm as u16; 
-                let v = self.cpu.reg(rs).wrapping_add(rhs);
-                self.cpu.set_reg(rd, v);
-            }
-            Instr::Ld   { rd, rs, off } => todo!(),
-            Instr::St   { rd, rs, off } => todo!(),
-            Instr::Li   { r, imm }      => { 
-                let v = imm as u16; //sext happens in the decode function
-                self.cpu.set_reg(r, v);
-            }
-            Instr::Beqz { r, off }      => todo!(),
-            Instr::Bnez { r, off }      => todo!(),
-            Instr::Cal  { target }      => todo!(),
-            Instr::Ret                  => todo!(),
-            Instr::Halt                 => self.halted = true,
+        if effect == Effect::Halt {
+            self.halted = true;
         }
-        self.cpu.pc += 1; 
-        // advance PC here (pc + 1, or the pending transfer)
+
+        // TODO: delay slot. Next PC is pc + 1, or the pending transfer's target
+        self.cpu.set_pc(pc.wrapping_add(1));
         Ok(())
     }
 }
@@ -66,6 +42,37 @@ impl FunctionalCpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    fn run(program: &[u16], data: &[u16]) -> FunctionalCpu {
+        let mut fcpu = FunctionalCpu::new();
+        fcpu.load_program(program);
+        fcpu.load_memory(data);
+        for _ in 0..1000 {
+            if fcpu.halted {
+                return fcpu;
+            }
+            fcpu.step().unwrap();
+        }
+        panic!("program did not halt within 1000 steps");
+    }
+
+    #[test]
+    fn fetch_reads_imem() {
+        let mut fcpu = FunctionalCpu::new();
+        fcpu.load_program(&[0x2641]);
+        assert_eq!(fcpu.cpu.fetch(0), 0x2641);
+    }
+
+    #[test]
+    fn pc_advances() {
+        let mut fcpu = FunctionalCpu::new();
+        fcpu.load_program(&[0x0000, 0x0000, 0x0000]); // three NOPs
+        fcpu.step().unwrap();
+        fcpu.step().unwrap();
+        assert_eq!(fcpu.cpu.pc(), 2);
+    }
+
 
     #[test]
     fn loads_program_functional() {
@@ -186,5 +193,144 @@ mod tests {
         let mut fcpu = FunctionalCpu::new();
         fcpu.load_program(&[0x2641]); // SRL r6, r4 with rt = 1
         assert!(fcpu.step().is_err(), "nonzero unused field should be illegal");
+    }
+
+
+
+    // ---------------- LD / ST ----------------
+
+    #[test]
+    fn ld_st_round_trip() {
+        let fcpu = run(&[
+            0x8400, // LI  r4, 0          base address
+            0x5540, // LD  r5, 0(r4)      r5 = DMem[0] = 0x1234
+            0x5641, // LD  r6, 1(r4)      r6 = DMem[1] = 0x0005
+            0x6543, // ST  r5, 3(r4)      DMem[3] = 0x1234
+            0x1756, // ADD r7, r5, r6     r7 = 0x1239
+            0x6744, // ST  r7, 4(r4)      DMem[4] = 0x1239
+            0xF000, // HALT
+        ], &[0x1234, 0x0005]);
+        assert_eq!(fcpu.cpu.reg(5), 0x1234, "LD from DMem[0] wrong");
+        assert_eq!(fcpu.cpu.reg(6), 0x0005, "LD from DMem[1] wrong");
+        assert_eq!(fcpu.cpu.load(3), 0x1234, "ST of loaded value wrong");
+        assert_eq!(fcpu.cpu.load(4), 0x1239, "ST of computed value wrong");
+    }
+
+    #[test]
+    fn ld_st_offset_zero_extends() {
+        // imm4 = 0xF must mean +15. If it were sign extended it would be -1,
+        // and the access would hit address 0xFFFF instead of 15.
+        let mut data = [0u16; 16];
+        data[15] = 0xBEEF;
+        let fcpu = run(&[
+            0x8400, // LI r4, 0
+            0x554F, // LD r5, 15(r4)      r5 = DMem[15] = 0xBEEF
+            0x8622, // LI r6, 0x22
+            0x664F, // ST r6, 15(r4)      DMem[15] = 0x0022
+            0xF000, // HALT
+        ], &data);
+        assert_eq!(fcpu.cpu.reg(5), 0xBEEF, "LD offset was sign extended");
+        assert_eq!(fcpu.cpu.load(15), 0x0022, "ST offset was sign extended");
+        assert_eq!(fcpu.cpu.load(0xFFFF), 0x0000, "ST wrote to 0xFFFF");
+    }
+
+    #[test]
+    fn ld_st_address_wraps() {
+        // 0xFFFF + 2 must wrap to 0x0001, not panic on the index
+        let fcpu = run(&[
+            0x84FF, // LI r4, -1          r4 = 0xFFFF
+            0x8542, // LI r5, 0x42
+            0x6542, // ST r5, 2(r4)       DMem[0x0001] = 0x42
+            0x5641, // LD r6, 1(r4)       r6 = DMem[0x0000] = 0x7777
+            0xF000, // HALT
+        ], &[0x7777]);
+        assert_eq!(fcpu.cpu.load(1), 0x0042, "ST address didn't wrap");
+        assert_eq!(fcpu.cpu.reg(6), 0x7777, "LD address didn't wrap");
+    }
+
+    // ---------------- HALT ----------------
+
+    #[test]
+    fn halt_stops_execution() {
+        let mut fcpu = FunctionalCpu::new();
+        fcpu.load_program(&[
+            0x8401, // LI r4, 1
+            0xF000, // HALT
+            0x8402, // LI r4, 2           must never run
+        ]);
+        fcpu.step().unwrap();
+        fcpu.step().unwrap();
+        assert!(fcpu.halted, "HALT didn't set halted");
+        assert!(
+            matches!(fcpu.step(), Err(SimError::StepWhileHalted { .. })),
+            "step after HALT should error"
+        );
+        assert_eq!(fcpu.cpu.reg(4), 1, "instruction after HALT ran");
+    }
+
+    // ---------------- BEQZ / BNEZ ----------------
+
+    #[test]
+    fn beqz_taken_runs_delay_slot() {
+        let fcpu = run(&[
+            0x8400, // 0: LI   r4, 0
+            0x9403, // 1: BEQZ r4, +3      -> 4
+            0x8501, // 2: LI   r5, 1       delay slot: must run
+            0x8601, // 3: LI   r6, 1       skipped
+            0x8701, // 4: LI   r7, 1       target
+            0xF000, // 5: HALT
+        ], &[]);
+        assert_eq!(fcpu.cpu.reg(5), 1, "delay slot didn't run");
+        assert_eq!(fcpu.cpu.reg(6), 0, "branch wasn't taken");
+        assert_eq!(fcpu.cpu.reg(7), 1, "didn't land on target");
+    }
+
+    #[test]
+    fn beqz_not_taken_falls_through() {
+        let fcpu = run(&[
+            0x8401, // 0: LI   r4, 1
+            0x9403, // 1: BEQZ r4, +3      not taken
+            0x8501, // 2: LI   r5, 1
+            0x8601, // 3: LI   r6, 1       must run
+            0xF000, // 4: HALT
+        ], &[]);
+        assert_eq!(fcpu.cpu.reg(5), 1);
+        assert_eq!(fcpu.cpu.reg(6), 1, "not-taken branch skipped an instruction");
+    }
+
+    #[test]
+    fn bnez_backward_loop() {
+        // Count r4 down from 3. The delay slot increments r5 on every
+        // iteration, including the last (not taken) one, so r5 ends at 3.
+        let fcpu = run(&[
+            0x8403, // 0: LI   r4, 3
+            0x8500, // 1: LI   r5, 0
+            0x444F, // 2: ADDI r4, r4, -1  loop:
+            0xA4FF, // 3: BNEZ r4, -1      -> 2
+            0x4551, // 4: ADDI r5, r5, 1   delay slot
+            0xF000, // 5: HALT
+        ], &[]);
+        assert_eq!(fcpu.cpu.reg(4), 0, "loop exited early or late");
+        assert_eq!(fcpu.cpu.reg(5), 3, "delay slot ran the wrong number of times");
+    }
+
+    // ---------------- CAL / RET ----------------
+
+    #[test]
+    fn cal_ret_round_trip() {
+        let fcpu = run(&[
+            0x8C05, // 0: LI   r12, 5      arg 0
+            0xC005, // 1: CAL  5           link = 3
+            0x8D07, // 2: LI   r13, 7      delay slot, CALLER's window: arg 1
+            0x44E0, // 3: MOV  r4, r14     return lands here, r4 = result
+            0xF000, // 4: HALT
+            // ---- callee at 5 ----
+            0x1201, // 5: ADD  r2, r0, r1  5 + 7 = 12
+            0xD000, // 6: RET              -> R[r3] = 3
+            0x4221, // 7: ADDI r2, r2, 1   delay slot, CALLEE's window: 13
+        ], &[]);
+        assert_eq!(fcpu.cpu.reg(15), 3, "CAL link should be CAL address + 2");
+        assert_eq!(fcpu.cpu.reg(14), 13, "callee r2 should appear as caller r14");
+        assert_eq!(fcpu.cpu.reg(4), 13, "didn't return to CAL + 2");
     }
 }
