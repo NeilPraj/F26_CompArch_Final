@@ -28,13 +28,20 @@ impl FunctionalCpu {
         let instr = decode(word)?;
 
         match instr {
-            Instr::And  { rd, rs, rt }  => todo!(),
+            Instr::And  { rd, rs, rt }  => {
+                let v = self.cpu.reg(rs) & self.cpu.reg(rt);
+                self.cpu.set_reg(rd, v);
+
+            }
             Instr::Add  { rd, rs, rt }  => todo!(),
             Instr::Srl  { rd, rs }      => todo!(),
             Instr::Addi { rd, rs, imm } => todo!(),
             Instr::Ld   { rd, rs, off } => todo!(),
             Instr::St   { rd, rs, off } => todo!(),
-            Instr::Li   { r, imm }      => todo!(),
+            Instr::Li   { r, imm }      => { 
+                let v = imm as u16; //sext happens in the decode function
+                self.cpu.set_reg(r, v);
+            }
             Instr::Beqz { r, off }      => todo!(),
             Instr::Bnez { r, off }      => todo!(),
             Instr::Cal  { target }      => todo!(),
@@ -69,6 +76,6 @@ mod tests {
         for i in 0..data.len() {
             assert_eq!(fcpu.cpu.dmem[i], data[i], "mismatch at address {i}");
         }
-
     }
+
 }

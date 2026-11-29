@@ -33,3 +33,35 @@ impl Cpu {
 }
 
 pub mod functional;
+
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::write;
+
+use super::*;
+    
+    #[test]
+    fn reg_round_trip_no_aliasing() {
+        let mut cpu = Cpu::new();
+        for r in 0u8..16 {
+            cpu.set_reg(r, 0x1000 + r as u16);
+        }
+        for r in 0u8..16 {
+            assert_eq!(cpu.reg(r), 0x1000 + r as u16, "r{r} read back wrong");
+        }
+    }
+
+    #[test]
+    fn caller_outs_are_callee_ins() {
+        let mut cpu = Cpu::new();
+        for w in 0u8..4 {
+            cpu.cwp = w;
+            cpu.set_reg(12, 0xA000 + w as u16);            // o0 in window w
+            cpu.cwp = (w + 1) % 4;
+            assert_eq!(cpu.reg(0), 0xA000 + w as u16, "window {w} o0 should alias window {} i0", (w + 1) % 4);
+            //Should be i0 in next window 
+        }
+    }
+
+}
