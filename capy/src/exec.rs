@@ -1,5 +1,5 @@
 // exec.rs
-use crate::{cpu::Cpu, exec::{Effect::{Branch, Call, Halt, Load, Nothing, Return, Store, WriteReg}, Window::{Pop, Push, Stay}}, isa::Instr::{self, Ret, St}};
+use crate::{cpu::Cpu, isa::Instr::{self}};
 
 pub enum Window {Stay, Push, Pop}
 pub struct Transfer {pub  target: u16, pub window: Window}

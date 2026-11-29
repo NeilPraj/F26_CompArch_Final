@@ -1,4 +1,4 @@
-use crate::{cpu::Cpu, error::SimError, exec::{Effect::{self, Nothing}, Transfer, Window, apply, execute, read_operands}, isa::{Instr, decode}};
+use crate::{cpu::Cpu, error::SimError, exec::{Effect::{self}, Transfer, Window, apply, execute, read_operands}, isa::{decode}};
 
 pub struct FunctionalCpu {
     cpu : Cpu,
@@ -9,14 +9,6 @@ pub struct FunctionalCpu {
 impl FunctionalCpu {
     pub fn new(cpu : Cpu) -> Self {
         Self { cpu: cpu, halted: false, pending: None} }
-
-    pub fn load_program(&mut self, program : &[u16]) {
-        self.cpu.imem[..program.len()].copy_from_slice(program);
-    }
-
-    pub fn load_memory(&mut self, mem : &[u16]) {
-        self.cpu.dmem[..mem.len()].copy_from_slice(mem);
-    }
 
     pub fn halted(&self) -> bool {
         self.halted

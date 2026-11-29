@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{cpu::{Cpu, functional::FunctionalCpu}, loader::{ProgramPaths, get_paths, load_hex, load_program}};
+use crate::{cpu::{Cpu, functional::FunctionalCpu}};
 
 mod isa;
 mod loader; 

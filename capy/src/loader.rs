@@ -3,6 +3,9 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
+const PROGRAM_FILE: &str = "program.hex";
+const DATA_FILE: &str = "data.hex";
+
 pub struct Memory {
     pub imem: Vec<u16>,
     pub dmem: Vec<u16>,
@@ -63,11 +66,15 @@ pub fn get_paths(program_folder: impl AsRef<Path>) -> Result<ProgramPaths, Box<d
         }
     }
 
-    let program = find_file(&files, "program.hex")
+    let program = find_file(&files, PROGRAM_FILE)
         .cloned()                                   
         .ok_or_else(|| format!("no program.hex in {}", program_folder.display()))?;
 
-    let data = find_file(&files, "data_memory.hex").cloned();
+    let data = find_file(&files, DATA_FILE).cloned();
+
+    if data.is_none() {
+        eprintln!("note: no data.hex in {}, data memory starts zeroed", program_folder.display());
+    }
 
     Ok(ProgramPaths { program, data })
 }

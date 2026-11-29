@@ -1,7 +1,6 @@
-use core::error;
 use std::{error::Error, path::PathBuf};
 
-use crate::{cpu, error::SimError, loader::{Memory, get_paths, load_program}};
+use crate::{error::SimError, loader::{Memory, get_paths, load_program}};
 
 pub struct Stats{
     retired : u64,
@@ -66,9 +65,9 @@ impl Cpu {
         self.pc = pc;
     }
 
-    pub fn get_cwp(&self) -> u8 {
-        self.cwp
-    }
+    // pub fn get_cwp(&self) -> u8 {
+    //     self.cwp
+    // }
 
     pub fn push_window(&mut self) -> Result<(), SimError>{
         if self.depth == 3 {return Err(SimError::WindowOverflow { pc: self.pc }); }
