@@ -9,6 +9,15 @@ pub struct FunctionalCpu {
 impl FunctionalCpu {
     pub fn new(cpu : Cpu) -> Self {
         Self { cpu: cpu, halted: false, pending: None} }
+    #[cfg(test)]
+    pub fn load_program(&mut self, program : &[u16]) {
+        self.cpu.imem[..program.len()].copy_from_slice(program);
+    }
+
+    #[cfg(test)]
+    pub fn load_memory(&mut self, mem : &[u16]) {
+        self.cpu.dmem[..mem.len()].copy_from_slice(mem);
+    }
 
     pub fn halted(&self) -> bool {
         self.halted
@@ -63,7 +72,8 @@ mod tests {
 
 
     fn run(program: &[u16], data: &[u16]) -> FunctionalCpu {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         fcpu.load_program(program);
         fcpu.load_memory(data);
         for _ in 0..1000 {
@@ -76,7 +86,8 @@ mod tests {
     }
 
     fn run_until_err(program: &[u16]) -> SimError {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         fcpu.load_program(program);
         for _ in 0..1000 {
             if let Err(e) = fcpu.step() {
@@ -88,14 +99,16 @@ mod tests {
 
     #[test]
     fn fetch_reads_imem() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         fcpu.load_program(&[0x2641]);
         assert_eq!(fcpu.cpu.fetch(0), 0x2641);
     }
 
     #[test]
     fn pc_advances() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         fcpu.load_program(&[0x0000, 0x0000, 0x0000]); // three NOPs
         fcpu.step().unwrap();
         fcpu.step().unwrap();
@@ -105,7 +118,8 @@ mod tests {
 
     #[test]
     fn loads_program_functional() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         let program: [u16; 3] = [0x1234, 0x5678, 0xF000];
         fcpu.load_program(&program);
         for i in 0..program.len() {
@@ -115,7 +129,8 @@ mod tests {
 
     #[test]
     fn loads_memory_functional(){
-        let mut fcpu = FunctionalCpu::new(); 
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         let data : [u16; 3] = [0x0001, 0x0002, 0x0003]; 
         fcpu.load_memory(&data);
         for i in 0..data.len() {
@@ -125,7 +140,8 @@ mod tests {
 
     #[test]
     fn li_test(){
-        let mut fcpu = FunctionalCpu::new(); 
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         let program: [u16; 9] = [
             0x8480, 0x857F, 0x8680, 0x877F,//alternating -128 + 127
             0x8880, 0x897F, 0x8A80, 0x8B7F,
@@ -143,7 +159,8 @@ mod tests {
 
     #[test]
     fn add_and_test() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         let program: [u16; 5] = [
             0x845A, // LI  r4, 90       r4 = 0x005A
             0x853C, // LI  r5, 60       r5 = 0x003C
@@ -163,7 +180,8 @@ mod tests {
 
     #[test]
     fn arith_wraps_on_overflow() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         let program: [u16; 11] = [
             0x84FF, // LI   r4, -1       r4 = 0xFFFF
             0x8501, // LI   r5, 1        r5 = 0x0001
@@ -193,7 +211,8 @@ mod tests {
 
     #[test]
     fn shifts() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         let program: [u16; 9] = [
             0x8480, // LI  r4, -128      r4 = 0xFF80
             0x8555, // LI  r5, 85        r5 = 0x0055 (0101 0101)
@@ -219,7 +238,8 @@ mod tests {
 
     #[test]
     fn srl_nonzero_rt_is_illegal() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         fcpu.load_program(&[0x2641]); // SRL r6, r4 with rt = 1
         assert!(fcpu.step().is_err(), "nonzero unused field should be illegal");
     }
@@ -281,7 +301,8 @@ mod tests {
 
     #[test]
     fn halt_stops_execution() {
-        let mut fcpu = FunctionalCpu::new();
+        let base = Cpu::new(); 
+        let mut fcpu = FunctionalCpu::new(base);
         fcpu.load_program(&[
             0x8401, // LI r4, 1
             0xF000, // HALT
