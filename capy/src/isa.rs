@@ -1,3 +1,5 @@
+use crate::error::SimError;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instr {
     And  { rd: u8, rs: u8, rt: u8 },
@@ -14,7 +16,7 @@ pub enum Instr {
     Halt,
 }
 
-pub fn decode(w: u16) -> Result<Instr, String> {
+pub fn decode(w: u16) -> Result<Instr, SimError> {
     let op = (w >> 12) as u8;
     let a  = ((w >> 8) & 0xF) as u8;   // rd / r
     let b  = ((w >> 4) & 0xF) as u8;   // rs
@@ -57,6 +59,27 @@ pub fn decode(w: u16) -> Result<Instr, String> {
         0xF if target == 0 => Ok(Instr::Halt),
 
         //Invalid case
-        _ => Err(format!("illegal instruction 0x{w:04X}")),
+        _ => Err(SimError::IllegalInstruction { word: w }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_cal() {
+        assert_eq!(decode(0xC005), Ok(Instr::Cal { target: 5 }));
+    }
+
+    #[test]
+    fn bnez_negative_offset() {
+        // BNEZ back 5
+        assert!(matches!(decode(0xA0FB), Ok(Instr::Bnez { off: -5, .. })));
+    }
+
+    #[test]
+    fn spare_opcode_is_illegal() {
+        assert_eq!(decode(0x3000), Err(SimError::IllegalInstruction { word: 0x3000 }));
     }
 }
