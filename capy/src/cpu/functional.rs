@@ -1,14 +1,14 @@
-use crate::{cpu::Cpu, error::SimError, exec::{Effect, apply, execute, read_operands}, isa::{Instr, decode}};
+use crate::{cpu::Cpu, error::SimError, exec::{Effect::{self, Nothing}, Transfer, Window, apply, execute, read_operands}, isa::{Instr, decode}};
 
 pub struct FunctionalCpu {
     cpu : Cpu,
-    halted: bool
+    halted: bool,
+    pending: Option<Transfer>
 }
 
 impl FunctionalCpu {
     pub fn new() -> Self {
-        Self { cpu: Cpu::new(), halted: false }
-    }
+        Self { cpu: Cpu::new(), halted: false, pending: None} }
 
     pub fn load_program(&mut self, program : &[u16]) {
         self.cpu.imem[..program.len()].copy_from_slice(program);
@@ -22,9 +22,14 @@ impl FunctionalCpu {
         if self.halted {
             return Err(SimError::StepWhileHalted { pc: self.cpu.pc() });
         }
+        
+        let slot_of = self.pending.take();
 
         let pc = self.cpu.pc();
         let instr = decode(self.cpu.fetch(self.cpu.pc()))?;
+        if slot_of.is_some() && instr.is_transfer(){
+           return Err(SimError::BranchInDelaySlot { pc });
+        }
         let (a, b) = read_operands(instr, &self.cpu);
         let effect = execute(instr, self.cpu.pc(), a, b);
         apply(effect, &mut self.cpu);
@@ -32,9 +37,20 @@ impl FunctionalCpu {
         if effect == Effect::Halt {
             self.halted = true;
         }
-
-        // TODO: delay slot. Next PC is pc + 1, or the pending transfer's target
-        self.cpu.set_pc(pc.wrapping_add(1));
+        self.pending = effect.transfer();
+        match slot_of {
+            Some(t) => {
+                self.cpu.set_pc(t.target);
+                match t.window {
+                    Window::Stay => {},
+                    Window::Push => self.cpu.cwp = self.cpu.get_cwp().wrapping_add(1),
+                    Window::Pop => self.cpu.cwp = self.cpu.get_cwp().wrapping_sub(1),
+                }
+            }
+            None => {
+                self.cpu.set_pc(pc.wrapping_add(1));
+            }
+        }
         Ok(())
     }
 }

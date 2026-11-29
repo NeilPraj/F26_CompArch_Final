@@ -50,6 +50,10 @@ impl Cpu {
     pub fn set_pc(&mut self, pc: u16) {
         self.pc = pc;
     }
+
+    pub fn get_cwp(&self) -> u8 {
+        self.cwp
+    }
 }
 
 pub mod functional;

@@ -63,6 +63,13 @@ pub fn decode(w: u16) -> Result<Instr, SimError> {
     }
 }
 
+impl Instr {
+    pub fn is_transfer(self) -> bool {
+        matches!(self, Instr::Beqz {..} | Instr::Bnez {..} | Instr::Cal {..} | Instr::Ret )
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

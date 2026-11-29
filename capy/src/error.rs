@@ -6,7 +6,7 @@ pub enum SimError {
     StepWhileHalted {pc : u16},
     // WindowOverflow { pc: u16 },
     // WindowUnderflow { pc: u16 },
-    // BranchInDelaySlot { pc: u16 },
+    BranchInDelaySlot { pc: u16 },
 }
 
 impl fmt::Display for SimError {
@@ -24,9 +24,9 @@ impl fmt::Display for SimError {
             // SimError::WindowUnderflow { pc } => {
             //     write!(f, "RET from window 0 at PC 0x{pc:04X}")
             // }
-            // SimError::BranchInDelaySlot { pc } => {
-            //     write!(f, "control transfer in delay slot at PC 0x{pc:04X}")
-            // }
+            SimError::BranchInDelaySlot { pc } => {
+                write!(f, "control transfer in delay slot at PC 0x{pc:04X}")
+            }
         }
     }
 }

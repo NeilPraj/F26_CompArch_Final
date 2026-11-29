@@ -1,5 +1,8 @@
 // exec.rs
-use crate::{cpu::Cpu, isa::Instr};
+use crate::{cpu::Cpu, exec::{Effect::{Branch, Call, Halt, Load, Nothing, Return, Store, WriteReg}, Window::{Pop, Push, Stay}}, isa::Instr::{self, Ret, St}};
+
+pub enum Window {Stay, Push, Pop}
+pub struct Transfer {pub  target: u16, pub window: Window}
 
 /// What an instruction *wants* to happen, worked out in S2 and carried
 /// to S3 in the ALU/MEM latch. Nothing in here has touched the machine yet.
@@ -21,6 +24,18 @@ pub enum Effect {
     /// RET: after the delay slot PC <- target and CWP -= 1
     Return { target: u16 },
     Halt,
+}
+
+
+impl Effect {
+    pub fn transfer(self) -> Option<Transfer>{
+        match self {
+            Effect::Branch { target } => Some(Transfer { target, window: Window::Stay }),
+            Effect::Call { target, .. } => Some(Transfer { target, window: Window::Push }),
+            Effect::Return { target } => Some(Transfer { target, window: Window::Pop }),
+            Effect::Nothing | Effect::WriteReg { .. } | Effect::Load { .. } | Effect::Store { .. } | Effect::Halt => None
+        }
+    }
 }
 
 pub fn read_operands(instr : Instr, cpu : &Cpu) -> (u16, u16) {
