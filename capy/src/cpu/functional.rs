@@ -17,6 +17,14 @@ impl FunctionalCpu {
     pub fn load_memory(&mut self, mem : &[u16]) {
         self.cpu.dmem[..mem.len()].copy_from_slice(mem);
     }
+
+    pub fn halted(&self) -> bool {
+        self.halted
+    }
+
+    pub fn dump(&self){
+        self.cpu.dump();
+    }
     
     pub fn step(&mut self) -> Result<(), SimError> {
         if self.halted {
@@ -51,6 +59,8 @@ impl FunctionalCpu {
                 self.cpu.set_pc(pc.wrapping_add(1));
             }
         }
+        self.cpu.stats.retired += 1; 
+        self.cpu.stats.cycles += 1; 
         Ok(())
     }
 }

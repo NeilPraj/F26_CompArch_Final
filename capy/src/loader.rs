@@ -24,8 +24,8 @@ pub fn load_hex(path: impl AsRef<Path>) -> Result<Vec<u16>, Box<dyn Error>> {
             format!("Unconvertible program instruction {:?}: {} at line {}", raw_instr, e, instr_num)
         })?;
 
-        #[cfg(debug_assertions)]
-        println!("Instruction at line {instr_num:>4}: {conv_instr:#06X}  ({conv_instr:016b})");
+        // #[cfg(debug_assertions)]
+        // println!("Instruction at line {instr_num:>4}: {conv_instr:#06X}  ({conv_instr:016b})");
 
         res.push(conv_instr); 
 

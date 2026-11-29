@@ -1,4 +1,9 @@
-use crate::error::SimError;
+use crate::{cpu, error::SimError};
+
+pub struct Stats{
+    retired : u64,
+    cycles : u64
+}
 
 pub struct Cpu {
     regs: [u16; 48],            // physical registers, not visible ones
@@ -6,8 +11,8 @@ pub struct Cpu {
     pc: u16,
     imem: Vec<u16>,             // full 65,536 words
     dmem: Vec<u16>,             // full 65,536 words
-    retired: u64,
-    depth: u8
+    depth: u8,
+    stats : Stats
 }
 
 impl Cpu {
@@ -18,8 +23,11 @@ impl Cpu {
             pc: 0,
             imem: vec![0; 65536],
             dmem: vec![0; 65536],
-            retired: 0,
-            depth: 0
+            depth: 0,
+            stats : Stats{
+                retired : 0,
+                cycles : 0
+            }
         }
     }
     fn phys(&self, r: u8) -> usize {
@@ -71,6 +79,71 @@ impl Cpu {
         self.depth -= 1; 
         self.cwp = (self.cwp + 3) % 4;
         Ok(())
+    }
+
+    fn abi_name(r: usize) -> String {
+        match r {
+            0..=3 => format!("i{}", r),
+            4..=11 => format!("l{}", r - 4),
+            _ => format!("o{}", r - 12),
+        }
+    }
+
+    pub fn dump(&self) {
+        println!("====== HALTED ======");
+        println!("PC = 0x{:04X}   CWP = {}", self.pc, self.cwp);
+
+        // Visible registers, one row per group: ins, locals, locals, outs
+        println!();
+        println!("Visible (window {})", self.cwp);
+        for row in 0..4 {
+            for col in 0..4 {
+                let r = row * 4 + col;
+                let v = self.reg(r as _);
+                print!("  r{:<2} {} = 0x{:04X} ({:>5})", r, Self::abi_name(r), v, v);
+            }
+            println!();
+        }
+
+        // Physical registers, grouped by the window that owns them
+        println!();
+        println!("Physical registers (hex)");
+        for w in 0..4 {
+            let base = 12 * w;
+            let locals = format!("P{}-P{}", base, base + 7);
+            let outs = format!("P{}-P{}", base + 8, base + 11);
+            print!("  W{} locals {:<7}:", w, locals);
+            for p in base..base + 8 {
+                print!(" {:04X}", self.regs[p]);
+            }
+            print!("   outs {:<7}:", outs);
+            for p in base + 8..base + 12 {
+                print!(" {:04X}", self.regs[p]);
+            }
+            println!();
+        }
+
+        // Data memory up to the last nonzero word
+        println!();
+        let used = self.dmem.iter().rposition(|&w| w != 0).map_or(0, |i| i + 1);
+        if used == 0 {
+            println!("Data memory: all zero");
+        } else {
+            println!("Data memory 0x0000-0x{:04X} (hex)", used - 1);
+            for (row, chunk) in self.dmem[..used].chunks(8).enumerate() {
+                print!("  0x{:04X}:", row * 8);
+                for w in chunk {
+                    print!(" {:04X}", w);
+                }
+                println!();
+            }
+        }
+
+        // Stats
+        println!();
+        let s = &self.stats;
+        let cpi = if s.retired == 0 { 0.0 } else { s.cycles as f64 / s.retired as f64 };
+        println!("Cycles: {}   Retired: {}   CPI: {:.3}", s.cycles, s.retired, cpi);
     }
 }
 
