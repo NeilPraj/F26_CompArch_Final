@@ -21,7 +21,7 @@ impl FunctionalCpu {
     pub fn step(&mut self) -> Result<(), SimError> {
         if self.halted {
             return Err(SimError::StepWhileHalted { pc: self.cpu.pc() });
-        }
+        } //Don't clock the CPU while halted. 
         
         let slot_of = self.pending.take();
 
@@ -40,12 +40,12 @@ impl FunctionalCpu {
         self.pending = effect.transfer();
         match slot_of {
             Some(t) => {
-                self.cpu.set_pc(t.target);
                 match t.window {
                     Window::Stay => {},
-                    Window::Push => self.cpu.cwp = self.cpu.get_cwp().wrapping_add(1),
-                    Window::Pop => self.cpu.cwp = self.cpu.get_cwp().wrapping_sub(1),
+                    Window::Push => self.cpu.push_window()?,
+                    Window::Pop => self.cpu.pop_window()?,
                 }
+                self.cpu.set_pc(t.target);
             }
             None => {
                 self.cpu.set_pc(pc.wrapping_add(1));
@@ -71,6 +71,17 @@ mod tests {
             fcpu.step().unwrap();
         }
         panic!("program did not halt within 1000 steps");
+    }
+
+    fn run_until_err(program: &[u16]) -> SimError {
+        let mut fcpu = FunctionalCpu::new();
+        fcpu.load_program(program);
+        for _ in 0..1000 {
+            if let Err(e) = fcpu.step() {
+                return e;
+            }
+        }
+        panic!("program never errored within 1000 steps");
     }
 
     #[test]
@@ -330,6 +341,36 @@ mod tests {
         assert_eq!(fcpu.cpu.reg(5), 3, "delay slot ran the wrong number of times");
     }
 
+    // ---------------- Window errors ----------------
+
+    #[test]
+    fn cal_past_depth_3_overflows() {
+        // Four chained CALs, each to the next. The 4th (at 6) must overflow.
+        let err = run_until_err(&[
+            0xC002, // 0: CAL 2          depth 1
+            0x0000, // 1: NOP            delay slot
+            0xC004, // 2: CAL 4          depth 2
+            0x0000, // 3: NOP            delay slot
+            0xC006, // 4: CAL 6          depth 3
+            0x0000, // 5: NOP            delay slot
+            0xC008, // 6: CAL 8          overflow
+            0x0000, // 7: NOP            delay slot, PC when the push fails
+        ]);
+        assert_eq!(err, SimError::WindowOverflow { pc: 7 }, "4th nested CAL should overflow");
+    }
+
+    #[test]
+    fn ret_from_depth_0_underflows() {
+        // RET with no CAL before it. r3 is set so the target differs from both PCs.
+        let err = run_until_err(&[
+            0x8305, // 0: LI  r3, 5
+            0xD000, // 1: RET            target 5
+            0x0000, // 2: NOP            delay slot, PC when the pop fails
+        ]);
+        assert_eq!(err, SimError::WindowUnderflow { pc: 2 }, "RET at depth 0 should underflow");
+    }
+
+
     // ---------------- CAL / RET ----------------
 
     #[test]
@@ -349,4 +390,7 @@ mod tests {
         assert_eq!(fcpu.cpu.reg(14), 13, "callee r2 should appear as caller r14");
         assert_eq!(fcpu.cpu.reg(4), 13, "didn't return to CAL + 2");
     }
+
+
+
 }

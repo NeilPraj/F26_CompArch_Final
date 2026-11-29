@@ -1,3 +1,5 @@
+use crate::error::SimError;
+
 pub struct Cpu {
     regs: [u16; 48],            // physical registers, not visible ones
     cwp: u8,
@@ -5,6 +7,7 @@ pub struct Cpu {
     imem: Vec<u16>,             // full 65,536 words
     dmem: Vec<u16>,             // full 65,536 words
     retired: u64,
+    depth: u8
 }
 
 impl Cpu {
@@ -16,6 +19,7 @@ impl Cpu {
             imem: vec![0; 65536],
             dmem: vec![0; 65536],
             retired: 0,
+            depth: 0
         }
     }
     fn phys(&self, r: u8) -> usize {
@@ -53,6 +57,20 @@ impl Cpu {
 
     pub fn get_cwp(&self) -> u8 {
         self.cwp
+    }
+
+    pub fn push_window(&mut self) -> Result<(), SimError>{
+        if self.depth == 3 {return Err(SimError::WindowOverflow { pc: self.pc }); }
+        self.depth += 1; 
+        self.cwp = (self.cwp + 1) % 4; 
+        Ok(())
+    }
+
+    pub fn pop_window(&mut self) -> Result<(), SimError> {
+        if self.depth == 0 {return Err(SimError::WindowUnderflow { pc: self.pc }); }
+        self.depth -= 1; 
+        self.cwp = (self.cwp + 3) % 4;
+        Ok(())
     }
 }
 
