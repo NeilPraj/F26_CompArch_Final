@@ -7,8 +7,8 @@ pub struct FunctionalCpu {
 }
 
 impl FunctionalCpu {
-    pub fn new() -> Self {
-        Self { cpu: Cpu::new(), halted: false, pending: None} }
+    pub fn new(cpu : Cpu) -> Self {
+        Self { cpu: cpu, halted: false, pending: None} }
 
     pub fn load_program(&mut self, program : &[u16]) {
         self.cpu.imem[..program.len()].copy_from_slice(program);

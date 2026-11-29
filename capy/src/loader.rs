@@ -1,7 +1,17 @@
 use std::error::Error;                       
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub struct Memory {
+    pub imem: Vec<u16>,
+    pub dmem: Vec<u16>,
+}
+
+pub struct ProgramPaths {
+    program: PathBuf,
+    data: Option<PathBuf>,   
+}
 
 pub fn load_hex(path: impl AsRef<Path>) -> Result<Vec<u16>, Box<dyn Error>> {   
     let path = path.as_ref();                                                     
@@ -35,3 +45,43 @@ pub fn load_hex(path: impl AsRef<Path>) -> Result<Vec<u16>, Box<dyn Error>> {
 
     Ok(res) 
 }
+
+fn find_file<'a>(files: &'a [PathBuf], name: &str) -> Option<&'a PathBuf> {
+    files
+        .iter()
+        .find(|path| path.file_name().is_some_and(|n| n == name))
+}
+
+pub fn get_paths(program_folder: impl AsRef<Path>) -> Result<ProgramPaths, Box<dyn Error>> {
+    let program_folder = program_folder.as_ref();
+    let mut files = Vec::new();
+
+    for entry in fs::read_dir(program_folder)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            files.push(entry.path());
+        }
+    }
+
+    let program = find_file(&files, "program.hex")
+        .cloned()                                   
+        .ok_or_else(|| format!("no program.hex in {}", program_folder.display()))?;
+
+    let data = find_file(&files, "data_memory.hex").cloned();
+
+    Ok(ProgramPaths { program, data })
+}
+
+pub fn load_program(paths: ProgramPaths) -> Result<Memory, Box<dyn Error>> {
+    let imem = load_hex(paths.program)?;
+
+    let dmem = if let Some(data_path) = paths.data {
+        load_hex(data_path)?
+    } else {
+        Vec::new()
+    };
+
+    Ok(Memory { imem, dmem })
+}
+
+

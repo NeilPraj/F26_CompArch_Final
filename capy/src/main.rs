@@ -1,4 +1,6 @@
-use crate::{cpu::functional::FunctionalCpu, loader::load_hex};
+use std::path::PathBuf;
+
+use crate::{cpu::{Cpu, functional::FunctionalCpu}, loader::{ProgramPaths, get_paths, load_hex, load_program}};
 
 mod isa;
 mod loader; 
@@ -7,25 +9,12 @@ mod error;
 mod exec;
 
 fn main() {
-    let instr_path = "/home/cappy/School/FA26/CompArch/final/F26_CompArch_Final/capy/programs/B3/mul.hex";
-    let data_path = "/home/cappy/School/FA26/CompArch/final/F26_CompArch_Final/capy/programs/B3/b3data.hex";
-    let program = match load_hex(&instr_path){
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("error: {e}");
-            std::process::exit(1); 
-        }
-    }; 
-    let data_memory = match load_hex(&data_path){
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("error: {e}");
-            std::process::exit(1); 
-        }
-    }; 
-    let mut sim_cpu = FunctionalCpu::new(); 
-    sim_cpu.load_program(&program);
-    sim_cpu.load_memory(&data_memory); 
+
+    let program_path : PathBuf = "/home/cappy/School/FA26/CompArch/final/F26_CompArch_Final/capy/programs/B2".into();
+
+    let mut base_cpu = Cpu::new();
+    base_cpu.read_program(program_path); 
+    let mut sim_cpu = FunctionalCpu::new(base_cpu); 
     
     loop {
         let mut steps = 0;

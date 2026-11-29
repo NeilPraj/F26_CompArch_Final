@@ -1,4 +1,7 @@
-use crate::{cpu, error::SimError};
+use core::error;
+use std::{error::Error, path::PathBuf};
+
+use crate::{cpu, error::SimError, loader::{Memory, get_paths, load_program}};
 
 pub struct Stats{
     retired : u64,
@@ -145,6 +148,14 @@ impl Cpu {
         let cpi = if s.retired == 0 { 0.0 } else { s.cycles as f64 / s.retired as f64 };
         println!("Cycles: {}   Retired: {}   CPI: {:.3}", s.cycles, s.retired, cpi);
     }
+
+    pub fn read_program(&mut self, program_path : PathBuf) -> Result<(), Box<dyn Error>> {
+        let mem : Memory = load_program(get_paths(program_path)?)?;
+        self.imem[..mem.imem.len()].copy_from_slice(&mem.imem);
+        self.dmem[..mem.dmem.len()].copy_from_slice(&mem.dmem);
+        Ok(())
+    }
+
 }
 
 pub mod functional;
