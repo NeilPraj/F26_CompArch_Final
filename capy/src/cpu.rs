@@ -7,6 +7,9 @@ pub struct Stats{
     cycles : u64
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Phys(u8);
+
 pub struct Cpu {
     regs: [u16; 48],            // physical registers, not visible ones
     cwp: u8,
@@ -32,17 +35,20 @@ impl Cpu {
             }
         }
     }
-    fn phys(&self, r: u8) -> usize {
-        (12 * self.cwp as usize + r as usize + 44) % 48
+    pub fn phys(&self, r: u8) -> Phys {
+        Phys((12 * self.cwp + r  + 44) % 48)
     }
 
     pub fn reg(&self, r: u8) -> u16 {
-        self.regs[self.phys(r)]
+        self.regs[self.phys(r).0 as usize]
     }
 
     pub fn set_reg(&mut self, r: u8, v: u16) {
         let p = self.phys(r);
-        self.regs[p] = v;
+        self.regs[p.0 as usize] = v;
+    }
+    pub fn set_phys(&mut self, p : Phys, v : u16){
+        self.regs[p.0 as usize] = v;
     }
 
     pub fn load(&self, addr: u16) -> u16 {

@@ -39,8 +39,8 @@ impl FunctionalCpu {
         if slot_of.is_some() && instr.is_transfer(){
            return Err(SimError::BranchInDelaySlot { pc });
         }
-        let (a, b) = read_operands(instr, &self.cpu);
-        let effect = execute(instr, self.cpu.pc(), a, b);
+        let (a, b, dest) = read_operands(instr, &self.cpu);
+        let effect = execute(instr, self.cpu.pc(), a, b, dest);
         apply(effect, &mut self.cpu);
 
         if effect == Effect::Halt {
