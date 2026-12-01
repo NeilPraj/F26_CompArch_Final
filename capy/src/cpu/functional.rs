@@ -19,6 +19,11 @@ impl FunctionalCpu {
         self.cpu.dmem[..mem.len()].copy_from_slice(mem);
     }
 
+    #[cfg(test)]
+    pub fn cpu(&self) -> &Cpu {
+        &self.cpu
+    }
+
     pub fn halted(&self) -> bool {
         self.halted
     }

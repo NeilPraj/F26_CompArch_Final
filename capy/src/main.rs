@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{cpu::{Cpu, functional::FunctionalCpu}};
+use crate::{cpu::{Cpu, functional::FunctionalCpu, pipeline::PipelineCpu}};
 
 mod isa;
 mod loader; 
@@ -24,5 +24,20 @@ fn main() {
         steps += 1;
     }
     sim_cpu.dump();
+    // ---- TEMP: pipeline mode, same program ----
+    println!("\n===== PIPELINE =====");
+    let mut base_cpu = Cpu::new();
+    base_cpu.read_program("/home/cappy/School/FA26/CompArch/final/F26_CompArch_Final/capy/programs/B2".into())
+        .expect("couldn't read program");
+    let mut pipe_cpu = PipelineCpu::new(base_cpu);
+
+    let mut ticks = 0;
+    loop {
+        if pipe_cpu.halted() { break; }
+        if ticks == 100_000 { eprintln!("tick limit hit, no HALT"); break; }
+        if let Err(e) = pipe_cpu.tick() { eprintln!("error: {e:?}"); break; }
+        ticks += 1;
+    }
+    pipe_cpu.dump();
 
 }
