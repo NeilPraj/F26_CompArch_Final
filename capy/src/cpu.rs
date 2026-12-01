@@ -164,7 +164,7 @@ impl Cpu {
 }
 
 pub mod functional;
-
+pub mod pipeline;
 
 #[cfg(test)]
 mod tests {
