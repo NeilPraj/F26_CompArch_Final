@@ -1,0 +1,11 @@
+# B1 inputs: the 8 values to sum, Mem[0]..Mem[7]. Change these to test other inputs.
+# Each in 0..15 per the spec (any 16-bit values work, the sum wraps at 16 bits).
+# Mem[8] is where the program writes the sum.
+0003 # Mem[0]
+000E # Mem[1]  14
+0007 # Mem[2]
+0000 # Mem[3]
+000F # Mem[4]  15
+0009 # Mem[5]
+0002 # Mem[6]
+000B # Mem[7]  11

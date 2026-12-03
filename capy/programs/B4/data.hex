@@ -1,0 +1,10 @@
+# B4 inputs: x[0..3] at Mem[0..3], y[0..3] at Mem[4..7]. Change these to test other inputs.
+# Mem[8] is where the program writes the dot product.
+0003 # Mem[0] x0
+000E # Mem[1] x1  14
+0007 # Mem[2] x2
+0009 # Mem[3] x3
+000B # Mem[4] y0  11
+0002 # Mem[5] y1
+000D # Mem[6] y2  13
+0006 # Mem[7] y3
