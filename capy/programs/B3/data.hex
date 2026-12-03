@@ -1,0 +1,6 @@
+# B3 inputs: a, b, c, d (each 0..11 per the spec). Change these to test other inputs.
+# Mem[4] is where the program writes a*b + c*d.
+0006 # Mem[0] a
+0007 # Mem[1] b
+0005 # Mem[2] c
+0009 # Mem[3] d

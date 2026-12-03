@@ -1,0 +1,24 @@
+# B3: a*b + c*d with two calls to mul. Source: B3.asm. Result in r5 and Mem[4].
+5C40 # 0x00 main: LD r12, 0(r4)   a
+C00B # 0x01 CAL  mul              call site 1
+5D41 # 0x02 LD   r13, 1(r4)       delay slot: b
+45E0 # 0x03 ADDI r5, r14, 0       r5 = a*b
+5C42 # 0x04 LD   r12, 2(r4)       c
+C00B # 0x05 CAL  mul              call site 2
+5D43 # 0x06 LD   r13, 3(r4)       delay slot: d
+155E # 0x07 ADD  r5, r5, r14      r5 += c*d
+0000 # 0x08 NOP                   hazard gap for r5
+6544 # 0x09 ST   r5, 4(r4)        Mem[4] = result
+F000 # 0x0A HALT
+# ---- mul (same as B2) ----
+8501 # 0x0B mul: LI r5, 1
+8200 # 0x0C LI   r2, 0
+0615 # 0x0D loop: AND r6, r1, r5
+2110 # 0x0E SRL  r1, r1
+9603 # 0x0F BEQZ r6, skip         (+3)
+0000 # 0x10 NOP                   delay slot
+1220 # 0x11 ADD  r2, r2, r0
+A1FB # 0x12 skip: BNEZ r1, loop   (-5)
+1000 # 0x13 SLL  r0, r0           delay slot
+D000 # 0x14 RET
+0000 # 0x15 NOP                   delay slot
