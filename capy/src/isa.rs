@@ -1,3 +1,6 @@
+
+use std::fmt;
+
 use crate::error::SimError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +72,29 @@ impl Instr {
     }
 }
 
+impl fmt::Display for Instr {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match *self {
+            // 0x0000 is AND r0, r0, r0, which the .asm files call NOP
+            Instr::And { rd: 0, rs: 0, rt: 0 } => write!(f, "NOP"),
+
+            Instr::And  { rd, rs, rt }  => write!(f, "AND  r{rd}, r{rs}, r{rt}"),
+            Instr::Add  { rd, rs, rt }  => write!(f, "ADD  r{rd}, r{rs}, r{rt}"),
+            Instr::Srl  { rd, rs }      => write!(f, "SRL  r{rd}, r{rs}"),
+            Instr::Addi { rd, rs, imm } => write!(f, "ADDI r{rd}, r{rs}, {imm}"),
+            Instr::Ld   { rd, rs, off } => write!(f, "LD   r{rd}, {off}(r{rs})"),
+            Instr::St   { rd, rs, off } => write!(f, "ST   r{rd}, {off}(r{rs})"),
+            Instr::Li   { r, imm }      => write!(f, "LI   r{r}, {imm}"),
+            // {:+} always prints the sign, so a branch reads "+4" / "-3"
+            Instr::Beqz { r, off }      => write!(f, "BEQZ r{r}, {off:+}"),
+            Instr::Bnez { r, off }      => write!(f, "BNEZ r{r}, {off:+}"),
+            Instr::Cal  { target }      => write!(f, "CAL  0x{target:02X}"),
+            Instr::Ret                  => write!(f, "RET"),
+            Instr::Halt                 => write!(f, "HALT"),
+        }
+    }
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -83,6 +109,17 @@ mod tests {
     fn bnez_negative_offset() {
         // BNEZ back 5
         assert!(matches!(decode(0xA0FB), Ok(Instr::Bnez { off: -5, .. })));
+    }
+
+    #[test]
+    fn display_matches_asm_syntax() {
+        assert_eq!(decode(0x8408).unwrap().to_string(), "LI   r4, 8");
+        assert_eq!(decode(0x444F).unwrap().to_string(), "ADDI r4, r4, -1");
+        assert_eq!(decode(0x5760).unwrap().to_string(), "LD   r7, 0(r6)");
+        assert_eq!(decode(0x6548).unwrap().to_string(), "ST   r5, 8(r4)");
+        assert_eq!(decode(0xA4FD).unwrap().to_string(), "BNEZ r4, -3");
+        assert_eq!(decode(0x0000).unwrap().to_string(), "NOP");
+        assert_eq!(decode(0xF000).unwrap().to_string(), "HALT");
     }
 
     #[test]

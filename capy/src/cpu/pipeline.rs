@@ -21,12 +21,23 @@ struct AluMem {
     effect: Effect
 }
 
+type Slot = Option<(u16, Instr)>;
+
+#[derive(Clone, Copy, Debug)]
+struct TraceRow {
+    if_id: Slot,
+    ex: Slot,
+    mem_wb: Slot,
+    redirect: Option<u16>, 
+}
+
 pub struct PipelineCpu {
     cpu: Cpu,
     i_alu: Option<IAlu>,
     alu_mem: Option<AluMem>,
     halted: bool,
     fetching: bool,
+    last: TraceRow,
 }
 
 impl PipelineCpu {
@@ -37,6 +48,7 @@ impl PipelineCpu {
             alu_mem : None,
             halted : false,
             fetching: true,
+            last: TraceRow { if_id: None, ex: None, mem_wb: None, redirect: None },
         }
     }
 
@@ -45,6 +57,46 @@ impl PipelineCpu {
     }
     pub fn dump(&self) {
         self.cpu.dump();
+    }
+
+    //Column widths for the trace. A cell is "0x06 BNEZ r4, -3".
+    const CELL: usize = 20;
+
+    //Prints one cell: the instruction and its PC, or "--" for a bubble.
+    fn cell(slot: Slot) -> String {
+        match slot {
+            Some((pc, instr)) => format!("0x{:02X} {}", pc, instr),
+            None => "--".into(),
+        }
+    }
+
+    //Header
+    pub fn trace_header() -> String {
+        let w = Self::CELL;
+        let head = format!("{:>5} | {:<w$} | {:<w$} | {:<w$} | {}", "cycle", "IF/ID", "EX", "MEM/WB", "note");
+        let rule = "-".repeat(head.len());
+        format!("{head}\n{rule}")
+    }
+
+    //One row of the --trace diagram what sat in each stage during the last tick.
+    pub fn trace_row(&self) -> String {
+        let w = Self::CELL;
+        let r = self.last;
+        let mut note = String::new();
+        if let Some(target) = r.redirect {
+            note = format!("taken -> 0x{:02X} (slot in IF/ID runs)", target);
+        }
+        if self.halted {
+            note = "HALT retired".into();
+        }
+        format!(
+            "{:>5} | {:<w$} | {:<w$} | {:<w$} | {}",
+            self.cpu.stats.cycles,
+            Self::cell(r.if_id),
+            Self::cell(r.ex),
+            Self::cell(r.mem_wb),
+            note
+        ).trim_end().to_string()
     }
 
     #[cfg(test)]
@@ -96,6 +148,14 @@ impl PipelineCpu {
             Some(IAlu {pc, instr: decoded_instr, a, b, dest})
         } else {
             None // fetch has stopped, so feed bubbles
+        };
+
+        // Remember who was in each stage this cycle, before the latches move (for --trace)
+        self.last = TraceRow {
+            if_id: next_i_alu.map(|l| (l.pc, l.instr)),
+            ex: cur_i_alu.map(|l| (l.pc, l.instr)),
+            mem_wb: cur_alu_mem.map(|l| (l.pc, l.instr)),
+            redirect: transfer.as_ref().map(|t| t.target),
         };
 
         // ---- Clock edge: everything updates at once ----
@@ -263,6 +323,47 @@ mod tests {
         assert_eq!(p.cpu.stats.retired, 2 + 3 * 4 + 1);
         assert_eq!(p.cpu.stats.cycles, p.cpu.stats.retired + 2);
         assert_eq!(p.cpu.reg(5), 3);
+    }
+
+    // ---------------- --trace (S5) ----------------
+
+    #[test]
+    fn trace_shows_each_stage_and_bubbles() {
+        let mut p = pipe(&[
+            0x8401, // 0: LI r4, 1
+            0xF000, // 1: HALT
+        ], &[]);
+        let mut rows = Vec::new();
+        while !p.halted {
+            p.tick().unwrap();
+            rows.push(p.trace_row());
+        }
+        // Cell order is IF/ID | EX | MEM/WB
+        assert!(rows[0].contains("0x00 LI   r4, 1") && rows[0].matches("--").count() == 2, "{}", rows[0]);
+        assert!(rows[1].starts_with("    2 | 0x01 HALT"), "{}", rows[1]);
+        // Fetch stopped after HALT, so IF/ID is a bubble while it drains
+        assert!(rows[2].starts_with("    3 | --"), "{}", rows[2]);
+        assert!(rows[3].contains("HALT retired"), "{}", rows[3]);
+        assert_eq!(rows.len(), 4);
+    }
+
+    #[test]
+    fn trace_notes_taken_branch() {
+        let mut p = pipe(&[
+            0x8400, // 0: LI   r4, 0
+            0x0000, // 1: NOP
+            0x9404, // 2: BEQZ r4, +4      -> 6
+            0x0000, // 3: NOP              slot
+            0xF000, 0xF000,
+            0xF000, // 6: HALT
+        ], &[]);
+        for _ in 0..4 {
+            p.tick().unwrap();
+        }
+        // Cycle 4: BEQZ is in EX and its slot is being fetched
+        let row = p.trace_row();
+        assert!(row.contains("0x03 NOP") && row.contains("0x02 BEQZ r4, +4"), "{row}");
+        assert!(row.contains("taken -> 0x06"), "{row}");
     }
 
     // ---------------- HALT ----------------

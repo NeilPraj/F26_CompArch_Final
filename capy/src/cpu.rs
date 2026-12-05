@@ -43,10 +43,12 @@ impl Cpu {
         self.regs[self.phys(r).0 as usize]
     }
 
+    #[cfg(test)]
     pub fn set_reg(&mut self, r: u8, v: u16) {
         let p = self.phys(r);
         self.regs[p.0 as usize] = v;
     }
+
     pub fn set_phys(&mut self, p : Phys, v : u16){
         self.regs[p.0 as usize] = v;
     }
@@ -168,7 +170,6 @@ pub mod pipeline;
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::write;
 
 use super::*;
     

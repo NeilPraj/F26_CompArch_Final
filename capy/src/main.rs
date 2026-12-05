@@ -1,3 +1,4 @@
+
 // CAPY simulator entry point.
 //
 // Usage:
@@ -6,6 +7,7 @@
 // <program_folder> holds program.hex and (optionally) data.hex, e.g. programs/B2.
 // Default mode is functional. --step pauses after every step/tick:
 // Enter = next, c = run to the end, q = quit.
+// --trace (pipeline mode) prints a pipeline diagram, one row per cycle (S5).
 
 use std::io::{self, BufRead};
 use std::path::PathBuf;
@@ -97,8 +99,9 @@ fn main() {
         exit(1);
     }
 
-    if args.trace {
-        eprintln!("note: --trace is not implemented yet");
+    // The diagram only makes sense when there is a pipeline to draw.
+    if args.trace && matches!(args.mode, Mode::Functional) {
+        eprintln!("note: --trace draws the pipeline, use it with --mode pipeline");
     }
 
     let mut stepping = args.step;
@@ -130,6 +133,9 @@ fn main() {
         Mode::Pipeline => {
             let mut sim = PipelineCpu::new(base);
             let mut n = 0;
+            if args.trace {
+                println!("{}", PipelineCpu::trace_header());
+            }
             while !sim.halted() {
                 if n == MAX_CYCLES {
                     eprintln!("stopped: no HALT after {MAX_CYCLES} cycles");
@@ -141,9 +147,16 @@ fn main() {
                     exit(1);
                 }
                 n += 1;
+                if args.trace {
+                    println!("{}", sim.trace_row());
+                }
                 if stepping {
                     stepping = pause(n, || sim.dump());
                 }
+            }
+            if args.trace {
+                println!("(-- = bubble. No stalls since hazards are avoided in software with NOPs.)");
+                println!();
             }
             sim.dump();
         }
