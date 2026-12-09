@@ -1,0 +1,163 @@
+cycle | IF/ID                | EX                   | MEM/WB               | note
+---------------------------------------------------------------------------------
+    1 | 0x00 LI   r4, 4      | --                   | --                   |
+    2 | 0x01 LI   r6, 0      | 0x00 LI   r4, 4      | --                   |
+    3 | 0x02 LI   r5, 0      | 0x01 LI   r6, 0      | 0x00 LI   r4, 4      |
+    4 | 0x03 LD   r12, 0(r6) | 0x02 LI   r5, 0      | 0x01 LI   r6, 0      |
+    5 | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | 0x02 LI   r5, 0      |
+    6 | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | taken -> 0x0D (slot in IF/ID runs)
+    7 | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       |
+    8 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) |
+    9 | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      |
+   10 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      |
+   11 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   12 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   13 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   14 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   15 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | taken -> 0x0F (slot in IF/ID runs)
+   16 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   17 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   18 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   19 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   20 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   21 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   22 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | taken -> 0x0F (slot in IF/ID runs)
+   23 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   24 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   25 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   26 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | taken -> 0x14 (slot in IF/ID runs)
+   27 | 0x14 BNEZ r1, -5     | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   28 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x12 NOP             | taken -> 0x0F (slot in IF/ID runs)
+   29 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   30 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   31 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   32 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   33 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   34 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   35 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 |
+   36 | 0x16 RET             | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   37 | 0x17 NOP             | 0x16 RET             | 0x15 ADD  r0, r0, r0 | taken -> 0x06 (slot in IF/ID runs)
+   38 | 0x06 ADDI r4, r4, -1 | 0x17 NOP             | 0x16 RET             |
+   39 | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 | 0x17 NOP             |
+   40 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 |
+   41 | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | taken -> 0x03 (slot in IF/ID runs)
+   42 | 0x03 LD   r12, 0(r6) | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     |
+   43 | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | 0x09 ADD  r5, r5, r14 |
+   44 | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | taken -> 0x0D (slot in IF/ID runs)
+   45 | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       |
+   46 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) |
+   47 | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      |
+   48 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      |
+   49 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   50 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | taken -> 0x14 (slot in IF/ID runs)
+   51 | 0x14 BNEZ r1, -5     | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   52 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x12 NOP             | taken -> 0x0F (slot in IF/ID runs)
+   53 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   54 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   55 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   56 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   57 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   58 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   59 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 |
+   60 | 0x16 RET             | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   61 | 0x17 NOP             | 0x16 RET             | 0x15 ADD  r0, r0, r0 | taken -> 0x06 (slot in IF/ID runs)
+   62 | 0x06 ADDI r4, r4, -1 | 0x17 NOP             | 0x16 RET             |
+   63 | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 | 0x17 NOP             |
+   64 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 |
+   65 | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | taken -> 0x03 (slot in IF/ID runs)
+   66 | 0x03 LD   r12, 0(r6) | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     |
+   67 | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | 0x09 ADD  r5, r5, r14 |
+   68 | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | taken -> 0x0D (slot in IF/ID runs)
+   69 | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       |
+   70 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) |
+   71 | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      |
+   72 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      |
+   73 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   74 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   75 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   76 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   77 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | taken -> 0x0F (slot in IF/ID runs)
+   78 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   79 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   80 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   81 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | taken -> 0x14 (slot in IF/ID runs)
+   82 | 0x14 BNEZ r1, -5     | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   83 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x12 NOP             | taken -> 0x0F (slot in IF/ID runs)
+   84 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   85 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   86 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   87 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   88 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   89 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   90 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | taken -> 0x0F (slot in IF/ID runs)
+   91 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   92 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+   93 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+   94 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+   95 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+   96 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+   97 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 |
+   98 | 0x16 RET             | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+   99 | 0x17 NOP             | 0x16 RET             | 0x15 ADD  r0, r0, r0 | taken -> 0x06 (slot in IF/ID runs)
+  100 | 0x06 ADDI r4, r4, -1 | 0x17 NOP             | 0x16 RET             |
+  101 | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 | 0x17 NOP             |
+  102 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 |
+  103 | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | taken -> 0x03 (slot in IF/ID runs)
+  104 | 0x03 LD   r12, 0(r6) | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     |
+  105 | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | 0x09 ADD  r5, r5, r14 |
+  106 | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       | 0x03 LD   r12, 0(r6) | taken -> 0x0D (slot in IF/ID runs)
+  107 | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) | 0x04 CAL  0x0D       |
+  108 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      | 0x05 LD   r13, 4(r6) |
+  109 | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      | 0x0D LI   r5, 1      |
+  110 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x0E LI   r2, 0      |
+  111 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+  112 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | taken -> 0x14 (slot in IF/ID runs)
+  113 | 0x14 BNEZ r1, -5     | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+  114 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x12 NOP             | taken -> 0x0F (slot in IF/ID runs)
+  115 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+  116 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+  117 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+  118 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+  119 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+  120 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+  121 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | taken -> 0x0F (slot in IF/ID runs)
+  122 | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+  123 | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 | 0x15 ADD  r0, r0, r0 |
+  124 | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     | 0x0F AND  r6, r1, r5 |
+  125 | 0x12 NOP             | 0x11 BEQZ r6, +3     | 0x10 SRL  r1, r1     |
+  126 | 0x13 ADD  r2, r2, r0 | 0x12 NOP             | 0x11 BEQZ r6, +3     |
+  127 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 | 0x12 NOP             |
+  128 | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     | 0x13 ADD  r2, r2, r0 |
+  129 | 0x16 RET             | 0x15 ADD  r0, r0, r0 | 0x14 BNEZ r1, -5     |
+  130 | 0x17 NOP             | 0x16 RET             | 0x15 ADD  r0, r0, r0 | taken -> 0x06 (slot in IF/ID runs)
+  131 | 0x06 ADDI r4, r4, -1 | 0x17 NOP             | 0x16 RET             |
+  132 | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 | 0x17 NOP             |
+  133 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  | 0x06 ADDI r4, r4, -1 |
+  134 | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     | 0x07 ADDI r6, r6, 1  |
+  135 | 0x0A NOP             | 0x09 ADD  r5, r5, r14 | 0x08 BNEZ r4, -5     |
+  136 | 0x0B ST   r5, 8(r4)  | 0x0A NOP             | 0x09 ADD  r5, r5, r14 |
+  137 | 0x0C HALT            | 0x0B ST   r5, 8(r4)  | 0x0A NOP             |
+  138 | --                   | 0x0C HALT            | 0x0B ST   r5, 8(r4)  |
+  139 | --                   | --                   | 0x0C HALT            | HALT retired
+(-- = bubble. No stalls since hazards are avoided in software with NOPs.)
+
+====== HALTED ======
+PC = 0x000D   CWP = 0
+
+Visible (window 0)
+  r0  i0 = 0x0000 (    0)  r1  i1 = 0x0000 (    0)  r2  i2 = 0x0000 (    0)  r3  i3 = 0x0000 (    0)
+  r4  l0 = 0x0000 (    0)  r5  l1 = 0x00CE (  206)  r6  l2 = 0x0004 (    4)  r7  l3 = 0x0000 (    0)
+  r8  l4 = 0x0000 (    0)  r9  l5 = 0x0000 (    0)  r10 l6 = 0x0000 (    0)  r11 l7 = 0x0000 (    0)
+  r12 o0 = 0x0048 (   72)  r13 o1 = 0x0000 (    0)  r14 o2 = 0x0036 (   54)  r15 o3 = 0x0006 (    6)
+
+Physical registers (hex)
+  W0 locals P0-P7  : 0000 00CE 0004 0000 0000 0000 0000 0000   outs P8-P11 : 0048 0000 0036 0006
+  W1 locals P12-P19: 0000 0001 0001 0000 0000 0000 0000 0000   outs P20-P23: 0000 0000 0000 0000
+  W2 locals P24-P31: 0000 0000 0000 0000 0000 0000 0000 0000   outs P32-P35: 0000 0000 0000 0000
+  W3 locals P36-P43: 0000 0000 0000 0000 0000 0000 0000 0000   outs P44-P47: 0000 0000 0000 0000
+
+Data memory 0x0000-0x0008 (hex)
+  0x0000: 0003 000E 0007 0009 000B 0002 000D 0006
+  0x0008: 00CE
+
+Cycles: 139   Retired: 137   CPI: 1.015

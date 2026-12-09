@@ -1,4 +1,3 @@
-
 // CAPY simulator entry point.
 //
 // Usage:
@@ -7,7 +6,7 @@
 // <program_folder> holds program.hex and (optionally) data.hex, e.g. programs/B2.
 // Default mode is functional. --step pauses after every step/tick:
 // Enter = next, c = run to the end, q = quit.
-// --trace (pipeline mode) prints a pipeline diagram, one row per cycle (S5).
+// --trace (pipeline mode) prints a pipeline diagram, one row per cycle.
 
 use std::io::{self, BufRead};
 use std::path::PathBuf;
@@ -73,11 +72,10 @@ fn parse_args() -> Args {
     Args { folder, mode, trace, step }
 }
 
-fn pause(n: u64, dump: impl Fn()) -> bool {
-    println!("\n----- after step {n} -----");
+fn pause(unit: &str, n: u64, dump: impl Fn()) -> bool {
+    println!("\n----- after {unit} {n} -----");
     dump();
     print!("[Enter] next, [c] continue, [q] quit > ");
-    // print! doesn't flush on its own (same as std::cout without std::endl).
     io::Write::flush(&mut io::stdout()).ok();
 
     let mut line = String::new();
@@ -92,22 +90,18 @@ fn pause(n: u64, dump: impl Fn()) -> bool {
 fn main() {
     let args = parse_args();
 
-    // 1. Load: Cpu::read_program wants the folder; the loader finds the hex files.
     let mut base = Cpu::new();
     if let Err(e) = base.read_program(args.folder.clone()) {
         eprintln!("error loading {}: {e}", args.folder.display());
         exit(1);
     }
 
-    // The diagram only makes sense when there is a pipeline to draw.
     if args.trace && matches!(args.mode, Mode::Functional) {
         eprintln!("note: --trace draws the pipeline, use it with --mode pipeline");
     }
 
     let mut stepping = args.step;
 
-    // 2. Run until HALT. Functional steps one instruction, pipeline ticks one cycle.
-    //    Both stop on HALT, an error, or the cycle limit.
     match args.mode {
         Mode::Functional => {
             let mut sim = FunctionalCpu::new(base);
@@ -119,21 +113,21 @@ fn main() {
                 }
                 if let Err(e) = sim.step() {
                     eprintln!("error: {e}");
-                    sim.dump(); // show state at the fault, handy for debugging
+                    sim.dump(); 
                     exit(1);
                 }
                 n += 1;
                 if stepping {
-                    stepping = pause(n, || sim.dump());
+                    stepping = pause("step", n, || sim.dump());
                 }
             }
-            // 3. Print registers, memory, cycles, retired, CPI (S4).
             sim.dump();
         }
         Mode::Pipeline => {
             let mut sim = PipelineCpu::new(base);
             let mut n = 0;
-            if args.trace {
+            let mut rows: Vec<String> = Vec::new();
+            if args.trace && !stepping {
                 println!("{}", PipelineCpu::trace_header());
             }
             while !sim.halted() {
@@ -147,11 +141,19 @@ fn main() {
                     exit(1);
                 }
                 n += 1;
-                if args.trace {
-                    println!("{}", sim.trace_row());
+                rows.push(sim.trace_row());
+                if args.trace && !stepping {
+                    println!("{}", rows[rows.len() - 1]);
                 }
                 if stepping {
-                    stepping = pause(n, || sim.dump());
+                    stepping = pause("cycle", n, || {
+                        sim.dump();
+                        println!();
+                        println!("{}", PipelineCpu::trace_header());
+                        for row in &rows {
+                            println!("{row}");
+                        }
+                    });
                 }
             }
             if args.trace {
