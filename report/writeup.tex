@@ -1,0 +1,837 @@
+\documentclass[11pt]{article}
+
+% =====================================================================
+% Portable preamble. Only the packages in LaTeX's required core
+% (graphicx, amsmath, array, tabularx, longtable, verbatim, lscape) are
+% loaded unconditionally. Every other package is loaded only if it is
+% installed, with a plain fallback otherwise, so this file compiles on a
+% minimal TeX install. Compile with: pdflatex writeup.tex (twice).
+% =====================================================================
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{verbatim}
+
+% Load #1 with options #2 if it is installed, otherwise run #3.
+\newcommand{\optpackage}[3]{\IfFileExists{#1.sty}{\usepackage[#2]{#1}}{#3}}
+
+\optpackage{lmodern}{}{}
+\optpackage{geometry}{margin=0.85in}{%
+  \setlength{\textwidth}{6.8in}\setlength{\oddsidemargin}{-0.15in}%
+  \setlength{\evensidemargin}{-0.15in}\setlength{\topmargin}{-0.6in}%
+  \setlength{\textheight}{9.2in}}
+\optpackage{booktabs}{}{%
+  \newcommand{\toprule}{\hline}\newcommand{\midrule}{\hline}\newcommand{\bottomrule}{\hline}}
+\optpackage{xcolor}{}{%
+  \newcommand{\textcolor}[2]{##2}%
+  \providecommand{\fcolorbox}[3]{\fbox{##3}}}
+\optpackage{pdflscape}{}{\usepackage{lscape}}
+\optpackage{enumitem}{}{\newcommand{\setlist}[1]{}}
+\optpackage{titlesec}{}{}
+\optpackage{listings}{}{%
+  % No listings package: show code with the verbatim package instead.
+  \newcommand{\lstset}[1]{}%
+  \newcommand{\lstinputlisting}[2][]{{\scriptsize\verbatiminput{##2}}}%
+  \let\lstlisting\verbatim \let\endlstlisting\endverbatim}
+\optpackage{hyperref}{}{%
+  \newcommand{\hypersetup}[1]{}\newcommand{\href}[2]{##2}\newcommand{\url}[1]{\texttt{##1}}}
+
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black}
+
+\makeatletter
+\@ifpackageloaded{titlesec}{%
+  \titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
+  \titlespacing*{\section}{0pt}{10pt}{4pt}
+  \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+  \titlespacing*{\subsection}{0pt}{8pt}{3pt}}{}
+\makeatother
+\setlist{nosep, leftmargin=*}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\lstset{basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true,
+        frame=single, framesep=3pt, tabsize=4, breaklines=true, aboveskip=4pt, belowskip=4pt}
+
+% Include a code/output file; if it is missing, print a note instead of stopping.
+\newcommand{\codefile}[1]{\IfFileExists{#1}{\lstinputlisting{#1}}%
+  {\par\noindent\fbox{\small File \texttt{\detokenize{#1}} not found next to writeup.tex.}\par}}
+
+% ---- TODO boxes: everything Praj must do or check by hand ----
+\newcommand{\todo}[1]{%
+  \par\smallskip\noindent\fcolorbox{red!70!black}{yellow!25}{%
+  \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{\textcolor{red!70!black}{TODO (Praj):}} #1}}\par\smallskip}
+
+% Bit-field diagrams (same as M2)
+\newlength{\nib}
+\setlength{\nib}{5.5em}
+\newcolumntype{F}{>{\centering\arraybackslash}p{\nib}}
+\newcommand{\bitrange}[2]{%
+  \multicolumn{1}{@{}c@{}}{\makebox[\dimexpr\nib+2\tabcolsep\relax]{\footnotesize\ #1\hfill #2\ }}}
+
+\newcommand{\R}[1]{\mathrm{R}[\mathrm{#1}]}
+\newcommand{\sext}{\mathrm{sext}}
+\newcommand{\zext}{\mathrm{zext}}
+\newcommand{\DMem}{\mathrm{DMem}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries CAPY: A 16-bit Register-Window ISA}\\[4pt]
+{\large Final Project Write-up}\\[6pt]
+Neil Prajapati \quad EECE.4821 Computer Architecture \quad December 2026
+\end{center}
+
+
+% =====================================================================
+\section{Design overview and decisions (W1)}
+
+\subsection{Design philosophy}
+
+CAPY is a 16-bit load/store RISC with a Harvard memory and SPARC-style overlapping register
+windows. Every instruction is one 16-bit word, and every field sits on a 4-bit boundary, so each
+hex digit of an instruction is one field and programs can be hand-assembled and read straight
+from a hex dump. The ISA has 12 instructions in four formats (named C, A, P and Y, which is where
+the name comes from). The one feature that is not minimal is the register window: a call slides
+to a fresh window, so a subroutine gets its arguments in its \emph{in} registers and its own
+private locals without any save/restore code or stack. Everything else is cut down: left shift is
+\texttt{ADD rd, rs, rs}, a move is \texttt{ADDI rd, rs, 0}, and a NOP is \texttt{AND r0, r0, r0}.
+
+\subsection{Major decisions and the alternatives rejected}
+
+{\small
+\begin{longtable}{@{}p{0.13\textwidth}p{0.19\textwidth}p{0.18\textwidth}p{0.42\textwidth}@{}}
+\toprule
+\textbf{Decision} & \textbf{Chosen} & \textbf{Rejected} & \textbf{Why} \\
+\midrule
+\endhead
+Word size & 16 bits & 8 bits & 
+An 8-bit word would need
+multi-word adds with a carry and two-register addresses. \\
+Registers & 16 visible, 48 physical in 4 overlapping windows & 8 flat registers & With windows,
+B3 and B4 never save or restore anything: \texttt{main}'s pointer, counter and sum live in its
+locals across every call. A flat file would need a stack or a strict caller/callee register split.
+16 visible registers also match the 4-bit register field exactly. \\
+Zero register & None & r0 hard-wired to 0 & A zero register costs one of 16 names. All
+registers are 0 at reset, \texttt{LI} loads constants, and \texttt{BEQZ}/\texttt{BNEZ} compare
+against zero by themselves, so no benchmark needed one. \\
+Formats & 4 (C, A, P, Y), nibble-aligned & 2--3 formats with fields at odd positions &
+Opcode bits 15--14 give the format, so the decoder is a 2-bit switch, and each format gives the
+immediate it needs: 4 bits for small adds and load/store offsets, 8 bits for constants and
+branches, 12 bits for call targets. \\
+Addressing modes & Register, immediate, base + unsigned imm4, PC-relative, absolute, register
+indirect (RET only) & Absolute load/store addresses & Base + displacement walks arrays with a
+pointer (B1, B4) and reaches struct-like fields (B3's \texttt{0(r4)}--\texttt{4(r4)}) with one
+instruction. The offset is unsigned because no benchmark indexes backwards. \\
+Branch style & Compare a register with zero (\texttt{BEQZ}, \texttt{BNEZ}) & Condition codes;
+compare two registers & Flags add hidden state that every ALU instruction must update and that
+the pipeline must track. Comparing two registers needs a second register field and leaves only a
+4-bit offset. All benchmark loops count down to zero, so testing against zero is enough. \\
+Memory & Harvard, 64K words each, word addressed & Unified, byte addressed & Separate memories let
+S1 fetch and S3 load in the same cycle with no structural hazard. Everything is a 16-bit word, so
+byte addressing would only waste an address bit. \\
+Control hazards & 1 branch delay slot & Flush hardware or prediction & The 4821 pipeline has no
+hazard hardware. In a 3-stage pipeline the transfer is known at the end of S2, so exactly one
+instruction is in flight behind it. \\
+Pipeline depth & 3 stages & 5 stages & See below. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Pipeline depth and the clock period}
+
+CAPY uses three stages: S1 fetches, decodes, maps registers through the window and reads the
+register file; S2 runs the ALU, tests the branch register and computes the transfer target; S3
+accesses data memory and writes the register file back. Compared with a textbook 5-stage
+pipeline, the 3-stage design gives up clock frequency. S1 holds the instruction memory read, the
+decode, the window-map adder and the register-file read in series, and S3 holds the data memory
+access and the write-back mux, so the critical stage is roughly an instruction-memory read plus a
+register read, where a 5-stage design would split those into IF and ID. A reasonable estimate is
+a clock period about 1.5--2 times as long as the 5-stage version.
+
+In exchange, the shallow pipeline needs only one instruction between a producer and its consumer
+and only one delay slot, against two to three NOPs per dependence and a longer branch penalty in
+Ripes' \texttt{RV32\_5S\_NO\_FW\_HZ}. For hand-scheduled code without forwarding hardware that
+matters. The measured NOP cost in Section~\ref{sec:hazards} is 1--15\% of all cycles. Loads also
+finish in S3 like every other write, so there is no separate load-use rule. For a course
+simulator whose benchmarks are about a hundred instructions long, simpler hazard rules were worth
+more than a faster clock.
+
+% =====================================================================
+\section{Final ISA reference card (W2)}
+
+\subsection{Registers}
+
+All registers are 16 bits wide. There is no zero register, no stack pointer and no flags.
+
+\medskip
+{\small
+\begin{tabular}{llll}
+\toprule
+Register & ABI & Description & Preserved across CAL? \\
+\midrule
+r0--r1   & i0--i1 & Arguments from caller                      & Yes \\
+r2       & i2     & Argument from caller / return value        & Yes \\
+r3       & i3     & Return address (RET jumps here)            & Yes \\
+r4--r11  & l0--l7 & Locals                                     & Yes \\
+r12--r13 & o0--o1 & Arguments to callee                        & No \\
+r14      & o2     & Argument to callee / callee's return value & No \\
+r15      & o3     & Return address, written by CAL             & No \\
+\midrule
+PC       & --     & Program counter, 16-bit word address       & -- \\
+CWP      & --     & Current window pointer, 2 bits             & Changed by CAL/RET \\
+\bottomrule
+\end{tabular}}
+
+\vspace{0.5em}
+\begin{minipage}[t]{0.58\textwidth}\vspace{0pt}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{cccc}
+\toprule
+Window & Ins (r0--r3) & Locals (r4--r11) & Outs (r12--r15) \\
+\midrule
+0 & P44--P47 & P0--P7   & P8--P11  \\
+1 & P8--P11  & P12--P19 & P20--P23 \\
+2 & P20--P23 & P24--P31 & P32--P35 \\
+3 & P32--P35 & P36--P43 & P44--P47 \\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.40\textwidth}\vspace{0pt}\small
+Physical register $p = (12 \cdot \mathrm{CWP} + r + 44) \bmod 48$. The safe call depth is 3. A
+fourth nested CAL, or a RET at depth 0, stops the simulator with an error.
+\end{minipage}
+
+\subsection{Instruction formats}
+
+\medskip
+\begin{tabular}{@{}l|F|F|F|F|l@{}}
+\multicolumn{1}{@{}l}{} & \bitrange{15}{12} & \bitrange{11}{8} & \bitrange{7}{4} & \bitrange{3}{0} & \\
+\cline{2-5}
+C-type & opcode & rd & rs & rt                       & AND, ADD, SRL \\
+\cline{2-5}
+A-type & opcode & rd & rs & imm4                     & ADDI, LD, ST \\
+\cline{2-5}
+P-type & opcode & r  & \multicolumn{2}{c|}{imm8}     & LI, BEQZ, BNEZ \\
+\cline{2-5}
+Y-type & opcode & \multicolumn{3}{c|}{target12}     & CAL, RET, HALT \\
+\cline{2-5}
+\end{tabular}
+
+\smallskip
+rd is the destination (for ST, the register being stored). rs and rt are sources. In P-type, r is
+LI's destination or the register a branch tests. Unused fields (rt in SRL, target12 in RET and
+HALT) must be 0.
+
+\subsection{Instruction table}
+
+Opcode bits 15--14 give the format (00 C, 01 A, 10 P, 11 Y), leaving one spare opcode per format:
+0011, 0111, 1011 and 1110. A spare opcode or a nonzero unused field is an illegal instruction and
+stops the simulator with an error, so every word decodes to exactly one instruction or none. In the
+hex column, d, s, t and r are registers, i is an immediate nibble and a is a target nibble.
+
+\medskip
+{\small\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l>{\ttfamily}lc>{\ttfamily}l>{\ttfamily}lX@{}}
+\toprule
+\textbf{Instr.} & \textrm{\textbf{Syntax}} & \textbf{Fmt} & \textrm{\textbf{Opcode}} & \textrm{\textbf{Hex}} & \textbf{Operation} \\
+\midrule
+AND  & AND rd, rs, rt    & C & 0000 & 0dst & $\R{rd} \gets \R{rs} \mathbin{\&} \R{rt}$ \\
+ADD  & ADD rd, rs, rt    & C & 0001 & 1dst & $\R{rd} \gets \R{rs} + \R{rt}$ \\
+SRL  & SRL rd, rs        & C & 0010 & 2ds0 & $\R{rd} \gets \R{rs} \gg 1$ (zero fill) \\
+\midrule
+ADDI & ADDI rd, rs, imm4 & A & 0100 & 4dsi & $\R{rd} \gets \R{rs} + \sext(\mathrm{imm4})$ \\
+LD   & LD rd, imm4(rs)   & A & 0101 & 5dsi & $\R{rd} \gets \DMem[\R{rs} + \zext(\mathrm{imm4})]$ \\
+ST   & ST rd, imm4(rs)   & A & 0110 & 6dsi & $\DMem[\R{rs} + \zext(\mathrm{imm4})] \gets \R{rd}$ \\
+\midrule
+LI   & LI r, imm8        & P & 1000 & 8rii & $\R{r} \gets \sext(\mathrm{imm8})$ \\
+BEQZ & BEQZ r, label     & P & 1001 & 9rii & if $\R{r} = 0$: $\mathrm{PC} \gets \mathrm{PC} + \sext(\mathrm{imm8})^\dagger$ \\
+BNEZ & BNEZ r, label     & P & 1010 & Arii & if $\R{r} \neq 0$: $\mathrm{PC} \gets \mathrm{PC} + \sext(\mathrm{imm8})^\dagger$ \\
+\midrule
+CAL  & CAL label         & Y & 1100 & Caaa & $\R{r15} \gets \mathrm{PC} + 2$, \ $\mathrm{CWP} \gets \mathrm{CWP} + 1$, \newline $\mathrm{PC} \gets \zext(\mathrm{target12})^\dagger$ \\
+RET  & RET               & Y & 1101 & D000 & $\mathrm{PC} \gets \R{r3}$, \ $\mathrm{CWP} \gets \mathrm{CWP} - 1$\,$^\dagger$ \\
+HALT & HALT              & Y & 1111 & F000 & Stop the simulator when HALT retires \\
+\bottomrule
+\end{tabularx}
+}
+
+\smallskip
+{\small
+Unless shown otherwise, $\mathrm{PC} \gets \mathrm{PC} + 1$. $\R{x}$ is visible register x in the
+current window. PC is the address of the instruction itself. All arithmetic wraps at 16 bits.
+$^\dagger$One delay slot: the instruction at PC + 1 always executes before the transfer takes
+effect. CAL's delay slot runs in the caller's window, so it can set the last argument. RET's runs
+in the callee's window, so it can compute the result. A transfer may not sit in another transfer's
+delay slot (the simulator reports an error).
+
+\textbf{Pseudo-instructions:} \texttt{NOP} = \texttt{AND r0, r0, r0} = \texttt{0x0000}.
+\texttt{MOV rd, rs} = \texttt{ADDI rd, rs, 0}. \texttt{SLL rd, rs} = \texttt{ADD rd, rs, rs}.
+\par}
+
+\subsection{Immediates and addressing}
+
+\begin{minipage}[t]{0.55\textwidth}\vspace{0pt}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\ttfamily}llll@{}}
+\toprule
+\textrm{\textbf{Field}} & \textbf{Extension} & \textbf{Range} & \textbf{Used by} \\
+\midrule
+imm4     & sign & $-8$ to $+7$     & ADDI \\
+imm4     & zero & 0 to 15          & LD, ST \\
+imm8     & sign & $-128$ to $+127$ & LI, BEQZ, BNEZ \\
+target12 & zero & 0 to 4095        & CAL \\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.42\textwidth}\vspace{0pt}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Mode} & \textbf{Used by} \\
+\midrule
+Register            & ADD, AND, SRL \\
+Immediate           & ADDI, LI \\
+Base + displacement & LD, ST \\
+PC-relative         & BEQZ, BNEZ \\
+Absolute            & CAL \\
+Register indirect   & RET (through r3) \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\subsection{Branch and jump targets, memory map, calling convention}
+
+\begin{itemize}
+\item \textbf{BEQZ, BNEZ:} PC-relative, in words, measured from the branch's own address:
+$\mathrm{imm8} = \text{label} - \text{branch address}$, so 3 back is $-3$ (\texttt{0xFD}).
+\item \textbf{CAL, RET:} CAL jumps to an absolute word address in 0x0000--0x0FFF and saves its
+own address + 2 (skipping the delay slot) in the caller's r15, which the callee sees as r3. RET
+jumps back through r3.
+\item \textbf{Memory:} Harvard. Instruction memory and data memory are each 65,536 16-bit words,
+word addressed. Code starts at 0x0000, benchmark data starts at data address 0x0000. There is no
+stack. At reset PC = 0, CWP = 0 and all 48 physical registers and all of data memory not given in
+\texttt{data.hex} are 0.
+\item \textbf{Calling convention:} the caller puts up to three arguments in r12--r14 (the last one
+usually in CAL's delay slot) and executes CAL. The callee reads them as r0--r2, uses r4--r11 freely,
+leaves its result in r2 and executes RET. The caller reads the result from r14.
+\item \textbf{Hazard rule:} at least one instruction between a producer and any instruction that
+reads its result, counted in execution order (Section~\ref{sec:hazards}).
+\end{itemize}
+
+\subsection{Changes since M2}
+
+The encoding did not change: every opcode, field and immediate is exactly as on the M2 card,
+and the simulator's decoder was written straight from it. What changed:
+
+\begin{enumerate}
+\item \textbf{Final datapath.} The M2 sketch left out the write-back path, most multiplexers and the
+control signals. Section~\ref{sec:datapath} has the complete datapath, with write-back done
+inside S3 and a control-signal table.
+\item \textbf{Transfer in a delay slot is illegal.} M2 did not say what happens when a branch, CAL
+or RET sits in another transfer's delay slot. The functional simulator now reports an error,
+since the result would depend on pipeline timing.
+\item \textbf{RET at depth 0 is an error.} M2 defined only the overflow case (a fourth nested
+CAL). A RET with no matching CAL now also stops with an error (window underflow).
+\item \textbf{Hazard rule stated across calls.} The ``one instruction between producer and
+consumer'' rule is counted in execution order, so it also covers the CAL delay slot followed by
+the callee's first instruction, and the RET delay slot followed by the instruction at the return
+address. \texttt{mul} starts with \texttt{LI}, which reads nothing, so the argument loaded in the
+CAL delay slot is always safe.
+\item \textbf{Window formula rewritten.} M2 wrote $(12\,\mathrm{CWP} + r - 4) \bmod 48$. The
+simulator uses the equivalent $(12\,\mathrm{CWP} + r + 44) \bmod 48$ so the sum is never negative
+in unsigned arithmetic.
+\end{enumerate}
+
+
+% =====================================================================
+\section{Minimality analysis (W3)}
+
+\subsection{Scorecard}
+
+All numbers below come from the simulator on the specification's test data. Static size counts
+every instruction in the program, including the hazard NOPs and delay slots. Cycles are pipeline
+mode.
+
+\medskip
+\noindent
+\begin{minipage}[t]{0.33\textwidth}\vspace{0pt}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{ISA parameter} & \textbf{Value} \\
+\midrule
+Word size (bits)          & 16 \\
+Instruction width (bits)  & 16 \\
+Number of instructions    & 12 \\
+Number of formats         & 4 \\
+Visible registers         & 16 (+ PC) \\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.62\textwidth}\vspace{0pt}
+\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Static instr.} & \textbf{Static bits} & \textbf{Dynamic instr.} & \textbf{Cycles} \\
+\midrule
+B1 & 11 & 176 & 46  & 48  \\
+B2 & 16 & 256 & 36  & 38  \\
+B3 & 22 & 352 & 66  & 68  \\
+B4 & 24 & 384 & 137 & 139 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\smallskip
+{\small The 16 visible registers are a window onto 48 physical registers. CWP is a hidden 2-bit
+register. B2 uses $13 \times 11$, B3 uses $6\cdot7 + 5\cdot9$, B4 uses $x = (3,14,7,9)$,
+$y = (11,2,13,6)$.}
+
+\subsection{Why each instruction is there, and what removing it costs}
+
+Two of the costs below were \textbf{measured} by rewriting the benchmark without the instruction
+and running it in both simulator modes. The others are \textbf{estimates} worked out by hand
+(marked est.).
+
+{\small
+\begin{longtable}{@{}p{0.09\textwidth}p{0.30\textwidth}p{0.55\textwidth}@{}}
+\toprule
+\textbf{Instr.} & \textbf{Needed for} & \textbf{Cost of removing it} \\
+\midrule
+\endhead
+AND & Testing the low bit of $b$ in \texttt{mul} (B2, B3, B4). Also gives the NOP encoding. &
+Without AND there is no way to isolate one bit: there is no SUB or compare to work out $b - 2\lfloor
+b/2\rfloor$. The only escape is a 16-word parity table in data memory read with
+\texttt{LD r6, T(r1)}, which costs 16 data words, a load per iteration and forces the table into
+every \texttt{data.hex}. Essential. \\
+ADD & Accumulating (all four), and left shift as \texttt{ADD rd, rs, rs}. & The only instruction
+that adds two registers. Essential. \\
+SRL & Right-shifting $b$ in \texttt{mul}, which also gives an early exit when $b$ reaches 0. &
+\textbf{Measured.} A version of \texttt{mul} that instead doubles a mask with \texttt{ADD} and runs
+a fixed 4-iteration counter is 17 instructions (+1) and uses the BEQZ delay slot for the mask
+shift. On $13 \times 11$ it takes the same 38 cycles; on $15 \times 15$ it takes 40 (+1); on
+$4 \times 3$ it takes 38 instead of 25, and on $1 \times 1$ 37 instead of 18, since it can no longer
+stop early. It also only works for $b < 16$. Kept, because it makes \texttt{mul} correct for any
+16-bit $b$ and much faster for small $b$. For the specification's input ranges alone, SRL is the
+easiest instruction to argue away. \\
+ADDI & Loop counters (\texttt{count--}), pointers (\texttt{ptr++}) and MOV. & \textbf{Measured} on
+B1: two \texttt{LI} constants ($-1$ and $+1$) and \texttt{ADD} instead. Static 11 $\to$ 13,
+dynamic 46 $\to$ 48, cycles 48 $\to$ 50 (+4\%), and two more registers tied up. B4 costs the same
+(+2 static, +2 dynamic, est.). B3's MOV becomes \texttt{ADD r5, r14, rZ} with a register known to
+be zero (+1, est.). Cheap to remove; kept because it costs no encoding space (see below). \\
+LD, ST & The only way to touch data memory. Inputs and results live in memory in every
+benchmark. & Essential. \\
+LI & Constants bigger than an ADDI immediate (B1's count of 8) and clearing registers. &
+There is no zero register, so without LI a constant must be built with ADDI from a register that is
+known to be zero. In \texttt{mul} that is not guaranteed: on the second call the callee's window
+still holds the first call's values (B3's dump shows \texttt{P13 = 1} left over). Each LI would
+become 1--2 instructions plus a clearing trick, roughly +3--5 static per benchmark (est.). \\
+BEQZ & Skipping the add in \texttt{mul} when the bit is 0. & Invert the test: \texttt{BNEZ} to an
+``add'' block and branch back with \texttt{BNEZ} on a register known to be non-zero (the mask).
+That adds a branch and a delay slot on every set bit: +6 cycles on $13 \times 11$ (est.). \\
+BNEZ & Every loop (B1, B4 and \texttt{mul}). & Exit with \texttt{BEQZ} and loop back with an
+unconditional \texttt{BEQZ} on a zero register: +2 instructions per iteration (branch + delay
+slot), so B1 +16 cycles (+33\%) and B4 +34 (17 loop iterations, est.). \\
+CAL, RET & B3 must return to two different call sites, which needs an indirect jump. RET is the
+ISA's only indirect jump, and CAL/RET also move the window. & Not removable: without an
+indirect jump, B3 can only inline \texttt{mul} twice, which the specification forbids. \\
+HALT & Required by the specification. & -- \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Is 12 the right number?}
+
+The opcode is 4 bits, so CAPY can encode up to 16 instructions and has four spare. Removing an
+instruction therefore makes no instruction shorter. It only shrinks the decoder and the ALU. To
+make the opcode 3 bits, the ISA would have to fit in 8 instructions, and AND, ADD, LD, ST, a
+conditional branch, CAL, RET and HALT already use all eight, leaving no room for LI, so constants
+would need a zero register (one fewer register name) or a data table. The measured results above
+show that ADDI and SRL are the two instructions that cost the least to remove (+2 cycles on B1,
+and 0--1 cycles for B2 on the test and maximum inputs, though much slower for small $b$). A 10-instruction CAPY is possible, but it saves no
+encoding bits, makes \texttt{mul} wrong for $b \geq 16$, and makes every benchmark at least as long.
+CAPY keeps 12.
+
+% =====================================================================
+\section{Benchmark implementations (W4)}
+
+All four benchmarks use the same layout: a folder holds \texttt{program.hex} (one 16-bit hex
+word per line, \texttt{\#} starts a comment) and \texttt{data.hex} (initial data memory from
+address 0). Each benchmark is run with
+
+\begin{lstlisting}
+cargo run --release -- programs/B1 --mode functional
+cargo run --release -- programs/B1 --mode pipeline [--trace]
+\end{lstlisting}
+
+B2, B3 and B4 all use the same \texttt{mul} subroutine, unchanged. Every listing below already
+follows the pipeline rules: one instruction between a producer and its consumer, and every delay
+slot filled with useful work or a NOP.
+
+\subsection{Inputs, outputs and results}
+
+{\small
+\begin{tabularx}{\textwidth}{@{}lXXl@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Inputs} & \textbf{Result} & \textbf{Static size} \\
+\midrule
+B1 array sum & Mem[0..7] & r5 and Mem[8] & 11 instr., 176 bits \\
+B2 multiply & $a$ = Mem[0], $b$ = Mem[1] & r14 and Mem[2] & 16 instr., 256 bits \\
+B3 $a b + c d$ & $a,b,c,d$ = Mem[0..3] & r5 and Mem[4] & 22 instr., 352 bits \\
+B4 dot product & $x$ = Mem[0..3], $y$ = Mem[4..7] & r5 and Mem[8] & 24 instr., 384 bits \\
+\bottomrule
+\end{tabularx}}
+
+\medskip
+Every run below ended with identical registers, CWP, PC, data memory and retired count in both
+modes (checked with \texttt{diff} on the full dump, minus the cycle line).
+
+{\small
+\begin{tabularx}{\textwidth}{@{}llXrrrr@{}}
+\toprule
+& \textbf{Inputs} & \textbf{Expected} & \textbf{Result} & \textbf{Retired} & \textbf{Cycles} & \textbf{CPI} \\
+\midrule
+B1 & 3, 14, 7, 0, 15, 9, 2, 11 (test) & 61  & 61 (0x3D)  & 46 & 48 & 1.043 \\
+   & eight 15s (maximum)            & 120 & 120 (0x78) & 46 & 48 & 1.043 \\
+   & 1, 2, \dots, 8                  & 36  & 36 (0x24)  & 46 & 48 & 1.043 \\
+\midrule
+B2 & $13 \times 11$ (test)  & 143 & 143 (0x8F) & 36 & 38 & 1.056 \\
+   & $15 \times 15$ (maximum) & 225 & 225 (0xE1) & 37 & 39 & 1.054 \\
+   & $0 \times 9$           & 0   & 0          & 35 & 37 & 1.057 \\
+   & $4 \times 3$           & 12  & 12 (0x0C)  & 23 & 25 & 1.087 \\
+\midrule
+B3 & $6\cdot7 + 5\cdot9$ (test) & 87  & 87 (0x57)  & 66 & 68 & 1.030 \\
+   & $11\cdot11 + 11\cdot11$ (maximum) & 242 & 242 (0xF2) & 73 & 75 & 1.027 \\
+   & $0\cdot5 + 3\cdot4$        & 12  & 12 (0x0C)  & 58 & 60 & 1.034 \\
+\midrule
+B4 & $x = (3,14,7,9)$, $y = (11,2,13,6)$ & 206 & 206 (0xCE) & 137 & 139 & 1.015 \\
+   & $x = (1,2,3,4)$, $y = (5,6,7,8)$    & 70  & 70 (0x46)   & 136 & 138 & 1.015 \\
+   & all 15                              & 900 & 900 (0x384) & 162 & 164 & 1.012 \\
+\bottomrule
+\end{tabularx}}
+
+\smallskip
+{\small B1 always takes 46 instructions because its loop count is fixed. B2--B4 depend on the
+data because \texttt{mul} loops once per bit of $b$ up to its highest set bit, plus one more
+instruction for each set bit. The full simulator output for each test-data run is in
+Appendix~\ref{app:output}.}
+
+\subsection{What B4 demonstrates}
+
+B4 computes $\sum_{i=0}^{3} x_i y_i$ by calling \texttt{mul} once per element from inside a loop.
+It shows the strength of register windows: \texttt{main}'s counter (r4), running sum (r5) and
+pointer (r6) are locals in window 0, so they survive four calls with \emph{zero} save or restore
+instructions, and \texttt{mul} uses its own r5 and r6 without clobbering \texttt{main}'s. With a
+flat register file, the same program needs either a strict split (\texttt{mul} may only touch
+registers \texttt{main} does not use, which works for one leaf routine but does not scale) or
+spills around each call, about three stores and three loads, roughly 24 extra dynamic
+instructions over four calls (est.).
+It also shows the honest costs: the call depth is limited to 3, and each CAL/RET pair costs two
+delay slots, of which \texttt{mul}'s RET slot is a NOP (4 wasted cycles in B4).
+
+
+The commented assembly listings of all four benchmarks are in Appendix~\ref{app:asm}, and the machine code in Appendix~\ref{app:hex}.
+
+% =====================================================================
+\begin{landscape}
+\section{Pipeline design (W5)}\label{sec:datapath}
+
+% Export the Lucid board as PNG and save it as pipeline_datapath.png next to this file.
+\IfFileExists{pipeline_datapath.png}{%
+  \noindent\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{pipeline_datapath.png}}{%
+  \noindent\fbox{\parbox{\linewidth}{\centering\vspace{2cm}Missing \texttt{pipeline\_datapath.png}: export the
+  Lucidspark board as a PNG and save it next to writeup.tex.\vspace{2cm}}}}
+
+\smallskip
+{\footnotesize The two pipeline registers are I/ALU and ALU/MEM. Red dashed lines are control
+signals: the control unit decodes the opcode in S1, and the signals for S2 and S3 travel down the
+pipe in the \emph{ctrl} part of each pipeline register. The blue line is the transfer target and
+the orange lines are write-back. A bubble is an all-zero control word (RegWrite = MemWr = 0,
+BrType = none, Win = stay, Halt = 0).}
+\end{landscape}
+
+\subsection{Datapath walk-through}
+
+\textbf{S1} fetches, decodes, and uses three small muxes to pick the register fields: port A reads
+rs, the branch register r, or the constant 3 (RET reads r3); port B reads rt or rd (the value ST
+stores); the destination is rd or 15 (CAL writes r15). The window map turns each visible register
+into a physical one using CWP, the register file is read, and the immediate generator extends the
+right field. \textbf{S2} runs the ALU (AND, ADD, SRL, or pass-B for LI) on A and either B or the
+immediate. In parallel the zero test and branch logic decide whether the transfer is taken, and
+TgtSel picks PC + imm, target12, or A (for RET); the PC and CWP change at the clock edge.
+\textbf{S3} reads or writes data memory at the ALU result, and WBSel picks the ALU result, the
+loaded word, or the link address PC + 2 to write in the first half of the cycle. The destination
+travels down the pipe as a physical register number, so a CWP change by CAL or RET never sends an
+in-flight write to the wrong window.
+
+\subsection{Control signals}
+
+\noindent\resizebox{\textwidth}{!}{\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccccccccccc@{}}
+\toprule
+\textbf{Instr.} & \textbf{RASel} & \textbf{RBSel} & \textbf{DstSel} & \textbf{ImmSel} &
+\textbf{ALUOp} & \textbf{ALUSrcB} & \textbf{BrType} & \textbf{TgtSel} & \textbf{Win} &
+\textbf{MemRd} & \textbf{MemWr} & \textbf{RegWr} \\
+\midrule
+AND  & rs & rt & rd & --     & AND  & reg & none & --      & stay & 0 & 0 & 1 \\
+ADD  & rs & rt & rd & --     & ADD  & reg & none & --      & stay & 0 & 0 & 1 \\
+SRL  & rs & -- & rd & --     & SRL  & --  & none & --      & stay & 0 & 0 & 1 \\
+ADDI & rs & -- & rd & sext4  & ADD  & imm & none & --      & stay & 0 & 0 & 1 \\
+LD   & rs & -- & rd & zext4  & ADD  & imm & none & --      & stay & 1 & 0 & 1 \\
+ST   & rs & rd & -- & zext4  & ADD  & imm & none & --      & stay & 0 & 1 & 0 \\
+LI   & -- & -- & rd & sext8  & PASS & imm & none & --      & stay & 0 & 0 & 1 \\
+BEQZ & r  & -- & -- & sext8  & --   & --  & EQZ  & PC+imm  & stay & 0 & 0 & 0 \\
+BNEZ & r  & -- & -- & sext8  & --   & --  & NEZ  & PC+imm  & stay & 0 & 0 & 0 \\
+CAL  & -- & -- & 15 & zext12 & --   & --  & always & target12 & push & 0 & 0 & 1 \\
+RET  & 3  & -- & -- & --     & --   & --  & always & A       & pop  & 0 & 0 & 0 \\
+HALT & -- & -- & -- & --     & --   & --  & none & --      & stay & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small WBSel is ALU for AND, ADD, SRL, ADDI and LI, Mem for LD and Link for CAL, and a don't-care
+when RegWr = 0. Halt is 1 only for HALT. -- means don't care. NOP is \texttt{AND r0, r0, r0}, which
+writes r0 with its own value and so changes nothing.}
+
+% =====================================================================
+\section{Simulator design (W6)}
+
+The simulator is a Rust crate (\texttt{capy/}) that uses only the standard library. It builds
+with \texttt{cargo build --release} and runs as
+\begin{lstlisting}
+capy <folder> [--mode functional|pipeline] [--trace] [--step]
+\end{lstlisting}
+
+\subsection{Code organization}
+
+{\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{File} & \textbf{Role} \\
+\midrule
+\texttt{main.rs} & Command-line parsing, run loop for each mode, 100,000-cycle runaway limit,
+\texttt{--step} single-stepping, \texttt{--trace} printing. \\
+\texttt{loader.rs} & Finds \texttt{program.hex} and \texttt{data.hex} in the folder and parses one
+4-digit hex word per line, with \texttt{\#} comments and blank lines allowed. Errors name the line. \\
+\texttt{isa.rs} & \texttt{decode(u16) -> Result<Instr, SimError>}: the \texttt{Instr} enum holds
+one variant per instruction with its fields already extended. Spare opcodes and non-zero unused
+fields are errors. \texttt{Display} prints assembly for the trace. \\
+\texttt{cpu.rs} & \texttt{Cpu}: 48 physical registers, CWP, call depth, PC, the two 64K-word memories
+and the cycle/retired counters. \texttt{phys(r)} is the window map. \texttt{dump()} prints the S4
+output. \\
+\texttt{exec.rs} & The instruction semantics, split by stage and shared by both models:
+\texttt{read\_operands} (S1), \texttt{execute} (S2, a pure function that returns an
+\texttt{Effect}), and \texttt{apply} (S3, does the register or memory write). \\
+\texttt{cpu/functional.rs} & \texttt{FunctionalCpu::step}: one whole instruction per call. A
+pending transfer is held for one step so the delay slot runs first. \\
+\texttt{cpu/pipeline.rs} & \texttt{PipelineCpu::tick}: one clock cycle of the 3-stage pipeline. \\
+\texttt{error.rs} & \texttt{SimError}: illegal instruction, window overflow/underflow, transfer in
+a delay slot, step after halt. \\
+\bottomrule
+\end{tabularx}}
+
+\subsection{Pipeline registers and the clock edge}
+
+The two pipeline registers are Rust structs. \texttt{IAlu} holds the PC, the decoded
+\texttt{Instr}, the operand values A and B and the destination's physical register. \texttt{AluMem}
+holds the PC, the \texttt{Instr} and the \texttt{Effect} computed in S2, an enum that says what the
+instruction will do (\texttt{WriteReg}, \texttt{Load}, \texttt{Store}, \texttt{Branch},
+\texttt{Call}, \texttt{Return}, \texttt{Halt} or \texttt{Nothing}). The \texttt{Effect} plays the
+role of the S3 control signals in the datapath. Each latch is an \texttt{Option}, and \texttt{None}
+is a bubble.
+
+\texttt{tick()} follows the recipe from the specification. It copies the current latches, then
+computes S3 (apply the effect, count a retirement, stop on HALT), then S2 (execute into the next
+\texttt{AluMem}, and note any transfer), then S1 (fetch, decode and read registers, after S3 has
+written them, which models the write-first-half/read-second-half register file). Only then does it
+do the clock edge: both latches are replaced at once, CWP is pushed or popped and the PC is set to
+the transfer target or PC + 1. Because the instruction in S1 during that cycle was already fetched,
+it becomes the delay slot for free; no special case is needed. When HALT is fetched, fetching stops
+and bubbles fill in behind it.
+
+Both models call the same \texttt{read\_operands}, \texttt{execute} and \texttt{apply}, so an
+instruction cannot mean one thing in functional mode and another in the pipeline. The only
+difference is \emph{when} each part runs, which is exactly what the S6 self-check tests.
+
+\subsection{Testing}
+
+\begin{itemize}
+\item \textbf{43 unit tests} (\texttt{cargo test}): 4 for the decoder (CAL, negative branch
+offsets, disassembly, illegal opcodes), 2 for the window map (no aliasing inside a window, and
+the caller's outs are the callee's ins in every window), 19 for the functional model (each
+instruction, wrap-around, zero-extended offsets, delay slots, CAL/RET, window overflow and
+underflow), and 18 for the pipeline (latch contents cycle by cycle while filling and draining,
+HALT only stopping when it retires, the 2-cycle fill cost, a back-to-back dependency reading the
+stale value, one instruction of separation being enough, delay slots, CWP timing around CAL and
+RET, the trace, and functional/pipeline agreement on a loop and on B2).
+\item \textbf{S6 self-check on every benchmark}: each benchmark was run in both modes on the test
+data and on two to three more inputs (Section~4.1), and the full register and memory dumps were
+compared with \texttt{diff}. All 13 runs matched.
+\item \textbf{Trace inspection}: the \texttt{--trace} output (Appendix~\ref{app:trace}) was read
+by hand to confirm the delay slots, the CAL window switch and the NOP placement.
+\end{itemize}
+
+
+% =====================================================================
+\section{Hazard analysis (W7)}\label{sec:hazards}
+
+\subsection{The data-hazard rule: one instruction between producer and consumer}
+
+Every instruction reads its source registers in S1 and writes its destination in S3, and the
+register file is written in the first half of a cycle and read in the second. Take a producer
+$I$ fetched in cycle $c$:
+
+\begin{center}\small
+\begin{tabular}{lccc}
+\toprule
+& cycle $c$ & cycle $c{+}1$ & cycle $c{+}2$ \\
+\midrule
+$I$ (producer)          & S1 & S2 & \textbf{S3: writes} \\
+$I{+}1$                 &    & \textbf{S1: reads (old value)} & S2 \\
+$I{+}2$                 &    &    & \textbf{S1: reads (new value)} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+$I{+}1$ reads one cycle before $I$ writes and gets the stale value. $I{+}2$ reads in the same cycle
+$I$ writes, after the write, and gets the new value. So \textbf{one instruction} must separate a
+producer from its consumer. Loads write in S3 like every other instruction, so there is no extra
+load-use rule. The pipeline test \texttt{back\_to\_back\_dependency\_reads\_stale\_value} checks
+the first row and \texttt{one\_instruction\_gap\_is\_enough} checks the second.
+
+The rule is counted in execution order, so it covers the instruction after a delay slot. For
+example, in B1 the delay slot \texttt{ADD r5, r5, r7} is followed by \texttt{ST r5, 8(r4)}, so a
+NOP sits between them. A branch is a consumer too (it reads its register in S1), and so is RET
+(it reads r3).
+
+\subsection{The control-hazard rule: one delay slot}
+
+A branch, CAL or RET computes its target and its taken/not-taken decision in S2. By then the
+next instruction in program order is already in S1. CAPY defines that instruction as a delay slot
+that always runs. The transfer changes the PC (and CWP, for CAL/RET) at the clock edge at the end
+of S2, so the delay slot reads its operands and maps its registers in the \emph{old} window: a CAL
+slot runs in the caller's window, and a RET slot in the callee's. The B3 trace in
+Appendix~\ref{app:trace} shows this at cycles 2--4 and 27--29.
+
+\subsection{What the NOPs and delay slots cost}
+
+With no hazard hardware there are never any stalls, so every program takes exactly
+$\text{cycles} = \text{retired} + 2$ (two cycles to fill the 3-stage pipe). The real cost of
+the hazards is the NOPs that the programs carry. The table counts the NOPs that retired on the test
+data, split into hazard-gap NOPs and empty delay slots.
+
+{\small
+\begin{tabularx}{\textwidth}{@{}l*{9}{>{\raggedleft\arraybackslash}X}@{}}
+\toprule
+& \textbf{Cycles} & \textbf{Retired} & \textbf{CPI} & \textbf{Gap NOPs} & \textbf{Slots run} &
+\textbf{Empty slots} & \textbf{NOP cycles} & \textbf{Useful instr.} & \textbf{Cycles per useful} \\
+\midrule
+B1 & 48  & 46  & 1.043 & 1 & 8  & 0  & 1 (2.1\%)   & 45  & 1.067 \\
+B2 & 38  & 36  & 1.056 & 0 & 10 & 5  & 5 (13.2\%)  & 31  & 1.226 \\
+B3 & 68  & 66  & 1.030 & 1 & 18 & 9  & 10 (14.7\%) & 56  & 1.214 \\
+B4 & 139 & 137 & 1.015 & 1 & 38 & 17 & 18 (12.9\%) & 119 & 1.168 \\
+\bottomrule
+\end{tabularx}}
+
+\smallskip
+{\small ``Slots run'' counts every BEQZ, BNEZ, CAL and RET that retired, taken or not, since each
+has a delay slot. ``Cycles per useful'' is cycles divided by non-NOP instructions retired, the CPI
+the program would see if every NOP were free work. Statically, B1 has 1 NOP, B2 2, B3 3 and B4 3.}
+
+\textbf{Where the cycles went.} The reported CPI is close to 1 (1.015--1.056) because the only
+overhead the simulator counts is the 2-cycle fill. The NOPs are the hidden cost. B1's loop fills
+its only delay slot with the add and needs one gap NOP after the loop. Almost all the waste is in
+\texttt{mul}: its BEQZ delay slot is a NOP on every iteration, because the instruction that could
+go there (the SRL) is already needed to separate the AND from the BEQZ, and its RET delay slot is a
+NOP on every call. B4 makes four calls, so it pays 17 empty slots. Without these NOPs, B4 would
+take about 121 cycles instead of 139, a 13\% saving, which is roughly what hazard hardware with
+forwarding and flushing (the 5821 option) would buy on these programs. The trade-off is the hardware
+itself and, in a 3-stage pipeline, a forwarding path from S3 back into S1.
+
+% =====================================================================
+\section{Reflection (W8)}
+
+\begin{itemize}
+\item \textbf{Removing SRL and ADDI} Both can be removed from the programs without much extra cost. 
+  That space can be used for something more useful. 
+\item \textbf{Register windows.} They worked as intended: B3 and B4 never save or restore a register.
+But a call depth of 3 is small, and leftover values in a window from an earlier call (P13 in B3)
+are a trap for code that assumes a fresh window is zero. SPARC fixes this with global registers, and a 
+more complex design. 
+\item \textbf{A zero register.} r0 as a hard-wired zero would have made NOP, MOV and clearing a
+register more natural, at the cost of one register name. I really should have added one since it would 
+have made the ISA easier to use. 
+\item \textbf{Assembler.} Hand-encoding every branch offset was slow and error-prone. Writing the
+assembler first would have saved time on B1--B4. 
+\item \textbf{Simulator.} Sharing \texttt{read\_operands}/\texttt{execute}/\texttt{apply} between
+both models made S6 almost automatic. Running the benchmarks in both modes early, as the spec
+suggests, is what caught the delay-slot and window-timing cases.
+\end{itemize}
+
+% =====================================================================
+\appendix
+\section{Benchmark assembly listings (W4)}\label{app:asm}
+
+\subsection*{B1: array sum}
+\codefile{programs/B1.asm}
+
+\subsection*{B2: multiply by shift-and-add}
+\texttt{main} loads $a$ and $b$ into r12 and r13 (the second in CAL's delay slot), calls
+\texttt{mul} and stores the product it reads from r14. Address, hex and comment on each line:
+\codefile{programs/B2.asm}
+
+\subsection*{B3: function call, $a \cdot b + c \cdot d$}
+\codefile{programs/B3.asm}
+
+\subsection*{B4: dot product}
+\codefile{programs/B4.asm}
+
+
+\section{Machine code}\label{app:hex}
+
+The \texttt{program.hex} files the simulator loads. B2's machine code is beside its listing in
+Appendix~\ref{app:asm}.
+
+\subsection*{B1}
+\codefile{programs/B1_program.hex}
+\subsection*{B2}
+\codefile{programs/B2.hex}
+\subsection*{B3}
+\codefile{programs/B3_program.hex}
+\subsection*{B4}
+\codefile{programs/B4_program.hex}
+
+\section{Simulator output for the test data}\label{app:output}
+
+Pipeline mode. Functional mode printed identical registers and memory; only its cycle line
+differs (\texttt{Cycles} = \texttt{Retired}, CPI 1.000).
+
+\subsection*{B1}
+\codefile{output/B1_test_pipeline.txt}
+\subsection*{B2 ($13 \times 11$)}
+\codefile{output/B2_test_pipeline.txt}
+\subsection*{B3}
+\codefile{output/B3_test_pipeline.txt}
+\subsection*{B4}
+\codefile{output/B4_test_pipeline.txt}
+
+\section{Pipeline traces}\label{app:trace}
+
+\texttt{--trace} prints one row per cycle with the instruction in each stage; \texttt{--} is a
+bubble. There are no stalls, because the programs avoid every hazard with NOPs.
+
+\subsection*{B1 (excerpt)}
+The loop runs \texttt{LD, ADDI, ADDI, BNEZ} with the add in the delay slot; at cycle 44 the
+hazard NOP separates the last add from the store, and HALT retires at cycle 48.
+\codefile{output/B1_trace_excerpt.txt}
+
+\subsection*{B3 (excerpt): CAL and RET}
+Cycle 3: CAL is in EX and the target goes to fetch, while \texttt{LD r13} (the delay slot, still in
+window 0) is fetched. Cycle 4: \texttt{mul}'s first instruction is fetched in window 1. Cycle 28:
+RET is taken while its NOP delay slot runs in window 1, and cycle 29 fetches the return address
+0x03 in window 0.
+\codefile{output/B3_trace_excerpt.txt}
+
+\end{document}

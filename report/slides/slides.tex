@@ -1,0 +1,169 @@
+% CAPY final presentation: title + 2 content slides (spec: at most 2, title not counted).
+% Compile: pdflatex slides.tex (twice).
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\scriptsize\color{gray}\insertframenumber/\inserttotalframenumber\hspace{1em}\vspace{0.6em}}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+
+\definecolor{capy}{RGB}{140,82,40}   % capybara brown
+\definecolor{sone}{RGB}{232,238,252} % S1 blue
+\definecolor{stwo}{RGB}{232,246,234} % S2 green
+\definecolor{sthree}{RGB}{254,243,230} % S3 orange
+\setbeamercolor{frametitle}{fg=capy}
+\setbeamercolor{title}{fg=capy}
+\setbeamercolor{itemize item}{fg=capy}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+
+\newcommand{\hl}[1]{\textcolor{capy}{\textbf{#1}}}
+
+\title{CAPY: a 16-bit register-window ISA}
+\subtitle{12 instructions, 4 formats, a 3-stage pipeline, and a Rust simulator}
+\author{Neil Prajapati}
+\institute{EECE.4821 Computer Architecture, final project}
+\date{December 9, 2026}
+
+\begin{document}
+
+% ------------------------------------------------------------------ title (does not count)
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% ------------------------------------------------------------------ slide 1: ISA at a glance
+\begin{frame}{CAPY at a glance}
+\vspace{-0.6em}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.47\textwidth}
+\textbf{Philosophy}
+\begin{itemize}\setlength{\itemsep}{1pt}\small
+  \item Load/store RISC, \hl{Harvard} memory, every instruction one 16-bit word.
+  \item Every field on a \hl{4-bit boundary}. One hex digit = one field, so programs are
+        hand-assembled and read straight off a hex dump.
+  \item Simplified design: no zero register, no flags, no stack.
+        \texttt{SLL} = \texttt{ADD r,r,r}, \texttt{MOV} = \texttt{ADDI r,r,0},
+        \texttt{NOP} = \texttt{0x0000}.
+  \item \hl{Gimmick: SPARC-style register windows.} \texttt{CAL} slides to a fresh window,
+        so calls need no save/restore code.
+\end{itemize}
+
+\medskip
+{\footnotesize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}ll@{\hspace{0.8em}}ll@{}}
+\toprule
+Word, instr.  & 16 bits each & Instructions & 12 \\
+Formats       & 4 (C, A, P, Y) & Visible regs & 16 \\
+Memory        & Harvard, 64K & Physical regs & 48 \\
+Branches      & vs.\ zero    & Delay slots   & 1 \\
+\bottomrule
+\end{tabular}}
+\end{column}
+
+\begin{column}{0.50\textwidth}
+\textbf{Instruction formats} {\footnotesize(bits 15--14 pick the format)}\par\smallskip
+\begin{tikzpicture}[x=0.95cm,y=0.5cm,font=\scriptsize]
+  \foreach \x/\r in {0/15--12,1/11--8,2/7--4,3/3--0}
+    \node[gray,anchor=south] at (\x+0.5,0.02) {\r};
+  \foreach \y/\name/\ops/\col in {0/C/{AND, ADD, SRL}/sone, -1/A/{ADDI, LD, ST}/stwo,
+      -2/P/{LI, BEQZ, BNEZ}/sthree, -3/Y/{CAL, RET, HALT}/capy!12} {
+    \node[anchor=east,font=\small\bfseries,text=capy] at (-0.1,\y-0.42) {\name};
+    \draw[fill=\col] (0,\y) rectangle (1,\y-0.85);  \node at (0.5,\y-0.42) {\ttfamily opcode};
+    \node[anchor=west] at (4.15,\y-0.42) {\ttfamily\ops};
+  }
+  \draw[fill=sone] (1,0) rectangle (2,-0.85) node[midway]{\ttfamily rd};
+  \draw[fill=sone] (2,0) rectangle (3,-0.85) node[midway]{\ttfamily rs};
+  \draw[fill=sone] (3,0) rectangle (4,-0.85) node[midway]{\ttfamily rt};
+  \draw[fill=stwo] (1,-1) rectangle (2,-1.85) node[midway]{\ttfamily rd};
+  \draw[fill=stwo] (2,-1) rectangle (3,-1.85) node[midway]{\ttfamily rs};
+  \draw[fill=stwo] (3,-1) rectangle (4,-1.85) node[midway]{\ttfamily imm4};
+  \draw[fill=sthree] (1,-2) rectangle (2,-2.85) node[midway]{\ttfamily r};
+  \draw[fill=sthree] (2,-2) rectangle (4,-2.85) node[midway]{\ttfamily imm8};
+  \draw[fill=capy!12] (1,-3) rectangle (4,-3.85) node[midway]{\ttfamily target12};
+\end{tikzpicture}
+
+\medskip
+\textbf{Register windows} {\footnotesize(caller's outs are the callee's ins)}\par\smallskip
+\begin{tikzpicture}[x=0.42cm,y=0.45cm,font=\scriptsize]
+  % one unit = 4 physical registers; window w starts 12 registers (3 units) after window w-1
+  \foreach \w in {0,1,2} {
+    \pgfmathsetmacro{\s}{3*\w}
+    \node[anchor=east] at (-0.2,-\w-0.45) {W\w};
+    \draw[fill=sone]   (\s,-\w)   rectangle ++(1,-0.9);
+    \draw[fill=stwo]   (\s+1,-\w) rectangle ++(2,-0.9) node[midway]{locals};
+    \draw[fill=sthree] (\s+3,-\w) rectangle ++(1,-0.9);
+  }
+  \node[above] at (0.5,0) {ins}; \node[above] at (3.5,0) {outs};
+  \draw[dashed,capy,thick] (2.95,0.08) rectangle (4.05,-1.95);
+  \draw[dashed,capy,thick] (5.95,-0.92) rectangle (7.05,-2.95);
+  \node[anchor=north west,text width=2.6cm,font=\scriptsize,align=left] at (10.3,0.4)
+    {4 windows,\\48 physical regs.\\[2pt] B3, B4 need \hl{zero} save/restore code.};
+\end{tikzpicture}\par\smallskip
+{\scriptsize\texttt{CAL}: \texttt{r15}${}\gets{}$PC+2, CWP+1, jump to target12.\\
+\texttt{RET}: PC${}\gets{}$\texttt{r3}, CWP$-$1.}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ slide 2: the result
+\begin{frame}{The result: 3-stage pipeline and benchmark scorecard}
+\vspace{-0.8em}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize,
+    stage/.style={draw,rounded corners=2pt,minimum height=1.25cm,text width=3.6cm,align=center},
+    latch/.style={draw,fill=gray!35,minimum width=0.3cm,minimum height=1.25cm,inner sep=0pt},
+    >={Stealth[length=4pt]}]
+  \node[stage,fill=sone]  (s1) {\textbf{S1}: fetch, decode,\\window map, reg read};
+  \node[latch,right=0.25cm of s1] (l1) {};
+  \node[stage,fill=stwo,right=0.25cm of l1] (s2) {\textbf{S2}: ALU, branch test,\\transfer target};
+  \node[latch,right=0.25cm of s2] (l2) {};
+  \node[stage,fill=sthree,right=0.25cm of l2] (s3) {\textbf{S3}: data memory,\\write-back};
+  \node[font=\scriptsize,below=0pt of l1] {I/ALU};
+  \node[font=\scriptsize,below=0pt of l2] {ALU/MEM};
+  \draw[->] (s1) -- (l1); \draw[->] (l1) -- (s2); \draw[->] (s2) -- (l2); \draw[->] (l2) -- (s3);
+  \draw[->,blue!70!black,thick] (s2.south) -- ++(0,-0.45) -| node[pos=0.25,below,font=\scriptsize]{PC, CWP at end of S2} (s1.south);
+  \draw[->,orange!80!black,thick] (s3.north) -- ++(0,0.35) -| node[pos=0.25,above,font=\scriptsize]{write 1st half, read 2nd half} (s1.north);
+\end{tikzpicture}
+\end{center}
+\vspace{-0.4em}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.55\textwidth}
+\textbf{Scorecard} {\footnotesize(test data, pipeline mode)}\par\smallskip
+{\small\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+& Result & Static & Dyn.\ instr. & Cycles & CPI \\
+\midrule
+B1 array sum            & 61  & 11 & 46  & 48  & 1.043 \\
+B2 $13\times11$         & 143 & 16 & 36  & 38  & 1.056 \\
+B3 $ab+cd$ (call)       & 87  & 22 & 66  & 68  & 1.030 \\
+B4 dot product          & 206 & 24 & 137 & 139 & 1.015 \\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\scriptsize All 4 correct and \hl{identical in functional and pipeline mode} (full register,
+memory, CWP dump), also on max and edge inputs (e.g.\ B4 all-15s = 900).
+Rust, std only; \texttt{--trace} prints a per-cycle pipeline diagram.\par}
+\end{column}
+
+\begin{column}{0.40\textwidth}
+\textbf{Hazards are handled in software}
+\begin{itemize}\setlength{\itemsep}{2pt}\footnotesize
+  \item \hl{Data:} written in S3, read in S1, so a producer needs
+        \hl{one} instruction before its consumer. No load-use rule.
+  \item \hl{Control:} transfer known at end of S2, so \hl{one delay slot}
+        that always runs (in the old window).
+  \item No stalls: cycles = retired + 2.
+  \item Hidden cost is NOPs: \hl{2--15\%} of cycles, mostly empty slots in
+        \texttt{mul}. B4 would drop $139 \to {\approx}121$ without them.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\end{document}

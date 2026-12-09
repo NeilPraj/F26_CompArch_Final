@@ -1,0 +1,12 @@
+# B1: array sum. Source: B1.asm. Result in r5 and Mem[8].
+8408 # 0x00 LI   r4, 8        count
+8600 # 0x01 LI   r6, 0        ptr
+8500 # 0x02 LI   r5, 0        sum
+5760 # 0x03 loop: LD r7, 0(r6)
+444F # 0x04 ADDI r4, r4, -1
+4661 # 0x05 ADDI r6, r6, 1
+A4FD # 0x06 BNEZ r4, loop     (-3)
+1557 # 0x07 ADD  r5, r5, r7   delay slot
+0000 # 0x08 NOP               hazard gap for r5
+6548 # 0x09 ST   r5, 8(r4)    Mem[8] = sum
+F000 # 0x0A HALT

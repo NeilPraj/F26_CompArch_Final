@@ -1,0 +1,26 @@
+cycle | IF/ID                | EX                   | MEM/WB               | note
+---------------------------------------------------------------------------------
+    1 | 0x00 LD   r12, 0(r4) | --                   | --                   |
+    2 | 0x01 CAL  0x0B       | 0x00 LD   r12, 0(r4) | --                   |
+    3 | 0x02 LD   r13, 1(r4) | 0x01 CAL  0x0B       | 0x00 LD   r12, 0(r4) | taken -> 0x0B (slot in IF/ID runs)
+    4 | 0x0B LI   r5, 1      | 0x02 LD   r13, 1(r4) | 0x01 CAL  0x0B       |
+    5 | 0x0C LI   r2, 0      | 0x0B LI   r5, 1      | 0x02 LD   r13, 1(r4) |
+    6 | 0x0D AND  r6, r1, r5 | 0x0C LI   r2, 0      | 0x0B LI   r5, 1      |
+    7 | 0x0E SRL  r1, r1     | 0x0D AND  r6, r1, r5 | 0x0C LI   r2, 0      |
+    8 | 0x0F BEQZ r6, +3     | 0x0E SRL  r1, r1     | 0x0D AND  r6, r1, r5 |
+    9 | 0x10 NOP             | 0x0F BEQZ r6, +3     | 0x0E SRL  r1, r1     |
+   10 | 0x11 ADD  r2, r2, r0 | 0x10 NOP             | 0x0F BEQZ r6, +3     |
+   11 | 0x12 BNEZ r1, -5     | 0x11 ADD  r2, r2, r0 | 0x10 NOP             |
+   12 | 0x13 ADD  r0, r0, r0 | 0x12 BNEZ r1, -5     | 0x11 ADD  r2, r2, r0 | taken -> 0x0D (slot in IF/ID runs)
+   13 | 0x0D AND  r6, r1, r5 | 0x13 ADD  r0, r0, r0 | 0x12 BNEZ r1, -5     |
+   14 | 0x0E SRL  r1, r1     | 0x0D AND  r6, r1, r5 | 0x13 ADD  r0, r0, r0 |
+  ...
+   26 | 0x13 ADD  r0, r0, r0 | 0x12 BNEZ r1, -5     | 0x11 ADD  r2, r2, r0 |
+   27 | 0x14 RET             | 0x13 ADD  r0, r0, r0 | 0x12 BNEZ r1, -5     |
+   28 | 0x15 NOP             | 0x14 RET             | 0x13 ADD  r0, r0, r0 | taken -> 0x03 (slot in IF/ID runs)
+   29 | 0x03 ADDI r5, r14, 0 | 0x15 NOP             | 0x14 RET             |
+   30 | 0x04 LD   r12, 2(r4) | 0x03 ADDI r5, r14, 0 | 0x15 NOP             |
+   31 | 0x05 CAL  0x0B       | 0x04 LD   r12, 2(r4) | 0x03 ADDI r5, r14, 0 |
+   32 | 0x06 LD   r13, 3(r4) | 0x05 CAL  0x0B       | 0x04 LD   r12, 2(r4) | taken -> 0x0B (slot in IF/ID runs)
+   33 | 0x0B LI   r5, 1      | 0x06 LD   r13, 3(r4) | 0x05 CAL  0x0B       |
+   34 | 0x0C LI   r2, 0      | 0x0B LI   r5, 1      | 0x06 LD   r13, 3(r4) |

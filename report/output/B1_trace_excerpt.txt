@@ -1,0 +1,32 @@
+cycle | IF/ID                | EX                   | MEM/WB               | note
+---------------------------------------------------------------------------------
+    1 | 0x00 LI   r4, 8      | --                   | --                   |
+    2 | 0x01 LI   r6, 0      | 0x00 LI   r4, 8      | --                   |
+    3 | 0x02 LI   r5, 0      | 0x01 LI   r6, 0      | 0x00 LI   r4, 8      |
+    4 | 0x03 LD   r7, 0(r6)  | 0x02 LI   r5, 0      | 0x01 LI   r6, 0      |
+    5 | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  | 0x02 LI   r5, 0      |
+    6 | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  |
+    7 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 |
+    8 | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | taken -> 0x03 (slot in IF/ID runs)
+    9 | 0x03 LD   r7, 0(r6)  | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     |
+   10 | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  | 0x07 ADD  r5, r5, r7 |
+   11 | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  |
+   12 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 |
+   13 | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | taken -> 0x03 (slot in IF/ID runs)
+   14 | 0x03 LD   r7, 0(r6)  | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     |
+   15 | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  | 0x07 ADD  r5, r5, r7 |
+   16 | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  |
+   17 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 |
+   18 | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | taken -> 0x03 (slot in IF/ID runs)
+   19 | 0x03 LD   r7, 0(r6)  | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     |
+   20 | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  | 0x07 ADD  r5, r5, r7 |
+  ...   (cycles 21-40 repeat the loop)
+   41 | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 | 0x03 LD   r7, 0(r6)  |
+   42 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  | 0x04 ADDI r4, r4, -1 |
+   43 | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     | 0x05 ADDI r6, r6, 1  |
+   44 | 0x08 NOP             | 0x07 ADD  r5, r5, r7 | 0x06 BNEZ r4, -3     |
+   45 | 0x09 ST   r5, 8(r4)  | 0x08 NOP             | 0x07 ADD  r5, r5, r7 |
+   46 | 0x0A HALT            | 0x09 ST   r5, 8(r4)  | 0x08 NOP             |
+   47 | --                   | 0x0A HALT            | 0x09 ST   r5, 8(r4)  |
+   48 | --                   | --                   | 0x0A HALT            | HALT retired
+(-- = bubble. No stalls since hazards are avoided in software with NOPs.)
